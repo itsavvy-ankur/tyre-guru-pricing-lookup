@@ -2,53 +2,53 @@
 
 ## 1. Project setup
 
-- [ ] 1.1 Create `package.json` (ES modules, Node 22+), install dependencies, and verify `npm ci` succeeds
-- [ ] 1.2 Add `.gitignore`, `.dockerignore` and `.env.example`, and verify no secrets or local data are tracked by `git status`
+- [x] 1.1 Create `package.json` (ES modules, Node 22+), install dependencies, and verify `npm ci` succeeds
+- [x] 1.2 Add `.gitignore`, `.dockerignore` and `.env.example`, and verify no secrets or local data are tracked by `git status`
 
 ## 2. Search engine (tyre-search)
 
-- [ ] 2.1 Implement the shared search module (text matching, disjunctive facet counts, size parsing, price and stock filters, sorting) and verify with `test/search.test.js`
-- [ ] 2.2 Implement suggestions that respect active filters and verify with suggestion cases in `test/search.test.js`
+- [x] 2.1 Implement the shared search module (text matching, disjunctive facet counts, size parsing, price and stock filters, sorting) and verify with `test/search.test.js`
+- [x] 2.2 Implement suggestions that respect active filters and verify with suggestion cases in `test/search.test.js`
 
 ## 3. Inventory domain and storage (inventory-management)
 
-- [ ] 3.1 Implement tyre normalisation, validation and deterministic SKU generation, and verify with `test/inventory.test.js`
-- [ ] 3.2 Implement CSV and XLSX parsing with flexible headers and a combined size column, and verify with `test/import.test.js`
-- [ ] 3.3 Implement import diffing (merge and replace), all-or-nothing behaviour and CSV export, and verify the export/re-import round trip in `test/import.test.js`
-- [ ] 3.4 Implement the file store and the repository with cached reads and conflict-retried writes, and verify concurrent edits both persist in `test/store.test.js`
-- [ ] 3.5 Implement the Cloud Storage store with generation preconditions and verify it against a local storage emulator
+- [x] 3.1 Implement tyre normalisation, validation and deterministic SKU generation, and verify with `test/inventory.test.js`
+- [x] 3.2 Implement CSV and XLSX parsing with flexible headers and a combined size column, and verify with `test/import.test.js`
+- [x] 3.3 Implement import diffing (merge and replace), all-or-nothing behaviour and CSV export, and verify the export/re-import round trip in `test/import.test.js`
+- [x] 3.4 Implement the file store and the repository with cached reads and conflict-retried writes, and verify concurrent edits both persist in `test/store.test.js`
+- [x] 3.5 Implement the Cloud Storage store with generation preconditions and verify it against a local storage emulator
 
 ## 4. HTTP service (catalogue-api, admin-access)
 
-- [ ] 4.1 Implement configuration loading with production start-up checks and verify the missing-secret failure in `test/api.test.js`
-- [ ] 4.2 Implement password hashing, signed sessions and sign-in throttling, and verify with `test/auth.test.js`
-- [ ] 4.3 Implement public endpoints (catalogue with ETag, search, suggest, health) and verify the public data boundary in `test/api.test.js`
-- [ ] 4.4 Implement admin endpoints (session, CRUD, import preview and apply, export, template) and verify 401, CSRF and validation behaviour in `test/api.test.js`
-- [ ] 4.5 Add security headers and static file serving, and verify the headers in `test/api.test.js`
+- [x] 4.1 Implement configuration loading with production start-up checks and verify the missing-secret failure in `test/api.test.js`
+- [x] 4.2 Implement password hashing, signed sessions and sign-in throttling, and verify with `test/auth.test.js`
+- [x] 4.3 Implement public endpoints (catalogue with ETag, search, suggest, health) and verify the public data boundary in `test/api.test.js`
+- [x] 4.4 Implement admin endpoints (session, CRUD, import preview and apply, export, template) and verify 401, CSRF and validation behaviour in `test/api.test.js`
+- [x] 4.5 Add security headers and static file serving, and verify the headers in `test/api.test.js`
 
 ## 5. Customer interface (tyre-search, kiosk-experience)
 
-- [ ] 5.1 Build the tyre finder page (search box with autocomplete, size picker, facet panel, filter chips, result cards, detail view, sorting) and verify each tyre-search scenario in a browser
-- [ ] 5.2 Add responsive layouts and verify at 360x740, 1080x1920 and 1920x1080 with screenshots
-- [ ] 5.3 Add kiosk mode with idle reset and verify the reset fires after the configured idle period
-- [ ] 5.4 Add the service worker, manifest and background catalogue refresh, and verify the page loads and searches with the server stopped
+- [x] 5.1 Build the tyre finder page (search box with autocomplete, size picker, facet panel, filter chips, result cards, detail view, sorting) and verify each tyre-search scenario in a browser
+- [x] 5.2 Add responsive layouts and verify at 360x740, 1080x1920 and 1920x1080 with screenshots
+- [x] 5.3 Add kiosk mode with idle reset and verify the reset fires after the configured idle period (`e2e/browser.mjs`)
+- [x] 5.4 Add the service worker, manifest and background catalogue refresh, and verify the page loads and searches with the server stopped
 
 ## 6. Admin interface (admin-access, inventory-management)
 
-- [ ] 6.1 Build sign-in and the inventory table with filtering and paging, and verify sign-in, sign-out and the signed-out view in a browser
-- [ ] 6.2 Build add, edit and delete dialogs and verify an edited price appears in the customer interface
-- [ ] 6.3 Build the import dialog with preview, mode selection and replace confirmation, and verify with the sample CSV and an XLSX file
+- [x] 6.1 Build sign-in and the inventory table with filtering and paging, and verify sign-in, sign-out and the signed-out view in a browser
+- [x] 6.2 Build add, edit and delete dialogs and verify an edited price appears in the customer interface
+- [x] 6.3 Build the import dialog with preview, mode selection and replace confirmation, and verify with the sample CSV and an XLSX file
 
 ## 7. Hosting
 
-- [ ] 7.1 Write the `Dockerfile` and verify the image builds and serves the app locally with file storage
-- [ ] 7.2 Write `deploy/deploy.sh` (APIs, bucket with versioning, secrets, service account, Cloud Run) and verify it passes `bash -n` and `shellcheck` if available
-- [ ] 7.3 Write `README.md` covering local run, tests, admin usage, file format, kiosk setup, deployment, costs and rollback, and verify each documented local command runs as written
+- [x] 7.1 Write the `Dockerfile` and verify the image builds and serves the app locally with file storage
+- [x] 7.2 Write `deploy/deploy.sh` (APIs, bucket with versioning, secrets, service account, Cloud Run) and verify it passes `bash -n` and `shellcheck` if available
+- [x] 7.3 Write `README.md` covering local run, tests, admin usage, file format, kiosk setup, deployment, costs and rollback, and verify each documented local command runs as written
 
 ## 8. Integration
 
-- [ ] 8.1 Run the full automated test suite and verify it passes
-- [ ] 8.2 Run `openspec validate add-tyre-pricing-kiosk --strict` and verify it passes
+- [x] 8.1 Run the full automated test suite and verify it passes
+- [x] 8.2 Run `openspec validate add-tyre-pricing-kiosk --strict` and verify it passes
 
 ## Workflow follow-up
 

@@ -34,7 +34,7 @@ A single Node.js container serves static files and `/api/*`. Cloud Run scales to
 - *Alternative: App Engine standard.* Comparable cost, but less portable and no local container parity.
 - *Alternative: a small always-on VM (e2-micro free tier).* Free only in three US regions, needs patching, no HTTPS without extra work.
 
-Settings: `min-instances=0`, `max-instances=2`, 512 MiB, 1 vCPU, request-based billing, concurrency 80.
+Settings: `min-instances=0`, `max-instances=2`, 256 MiB (the process uses about 30 MiB), 1 vCPU, request-based billing, concurrency 80.
 
 ### 2. The inventory is one JSON object in Cloud Storage
 
@@ -48,6 +48,10 @@ The whole inventory is a single document `inventory.json` of the form `{ schemaV
 - *Alternative: Firestore, one document per tyre.* Free tier is 50,000 reads a day; loading a 3,000-tyre catalogue is 3,000 reads, so a handful of cold starts a day would consume it, and a replace-all upload needs batched writes that are not atomic past 500 documents. Rejected.
 - *Alternative: Cloud SQL.* Has a fixed monthly cost. Rejected.
 - *Alternative: SQLite file on a Cloud Storage volume mount.* No safe concurrent writes. Rejected.
+
+The service talks to the Cloud Storage JSON API directly (three calls: read metadata, download a pinned generation, upload with a precondition) using the instance's metadata-server token.
+
+- *Alternative: the `@google-cloud/storage` SDK.* Tried first. It adds about 40 packages to the image and to cold start for three HTTP calls, and its current major version would not run unauthenticated against the emulator, which blocked local verification. Rejected.
 
 A storage interface with two implementations keeps local and cloud behaviour aligned: `file` (local JSON file, atomic rename, rotating backups, version = content counter) and `gcs` (version = object generation). Selected by `STORAGE=file|gcs`.
 
@@ -111,6 +115,11 @@ SKUs missing from a file are generated deterministically as an upper-case slug o
 5. Point the kiosk browser at `https://<service-url>/?kiosk=1`.
 
 Rollback: redeploy the previous Cloud Run revision (`gcloud run services update-traffic`); restore a previous inventory with `gcloud storage cp gs://<bucket>/inventory.json#<generation> gs://<bucket>/inventory.json`.
+
+## Verification status
+
+- Automated tests, the browser checks and the production container (against a Cloud Storage emulator) pass locally.
+- Not yet verified: the deployment script against a real project, and the storage backend against real Cloud Storage rather than the emulator.
 
 ## Open Questions
 

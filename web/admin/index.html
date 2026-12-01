@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inventory admin | Tyrex by TyreGuru</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0e0f12">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/admin/admin.css">
+  <script type="module" src="/admin/admin.js"></script>
+</head>
+<body class="admin">
+  <!-- Sign in -->
+  <main id="login-view" class="login" hidden>
+    <form id="login-form" class="panel login-panel">
+      <h1>Inventory admin</h1>
+      <p class="muted">Tyrex by TyreGuru</p>
+      <label>Username <input name="username" autocomplete="username" autocapitalize="off" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <p id="login-error" class="error" role="alert" hidden></p>
+      <button class="button primary" type="submit">Sign in</button>
+    </form>
+  </main>
+
+  <!-- Inventory -->
+  <div id="app-view" hidden>
+    <header class="topbar admin-bar">
+      <div class="brand-text"><strong>TYREX</strong><span>Inventory admin</span></div>
+      <span class="spacer"></span>
+      <a class="button" href="/" target="_blank" rel="noopener">Open tyre finder</a>
+      <span id="who" class="muted"></span>
+      <button id="logout" class="button" type="button">Sign out</button>
+    </header>
+
+    <main class="admin-main">
+      <p id="summary" class="muted" aria-live="polite"></p>
+
+      <div class="admin-tools">
+        <input id="filter" type="search" placeholder="Filter by SKU, brand, model or size" aria-label="Filter inventory">
+        <label class="check"><input id="only-inactive" type="checkbox"> Hidden only</label>
+        <label class="check"><input id="only-out" type="checkbox"> Out of stock only</label>
+        <span class="spacer"></span>
+        <button id="add" class="button primary" type="button">Add tyre</button>
+        <button id="import-open" class="button" type="button">Upload file</button>
+        <a class="button" href="/api/admin/export.csv" download>Export CSV</a>
+      </div>
+
+      <div class="table-wrap">
+        <table id="table">
+          <thead>
+            <tr>
+              <th>SKU</th><th>Brand</th><th>Model</th><th>Size</th><th>Type</th><th>Vehicle</th>
+              <th class="num">MRP</th><th class="num">Price</th><th class="num">Stock</th><th>Shown</th><th>Last changed</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+        <p id="no-rows" class="muted pad" hidden>No tyres match. Upload a file or add a tyre to get started.</p>
+      </div>
+
+      <nav class="pager" aria-label="Pages">
+        <button id="prev" class="button" type="button">Previous</button>
+        <span id="page-info" class="muted"></span>
+        <button id="next" class="button" type="button">Next</button>
+      </nav>
+    </main>
+  </div>
+
+  <!-- Add / edit -->
+  <dialog id="edit-dialog" class="detail admin-dialog" aria-labelledby="edit-title">
+    <form id="edit-form" class="detail-body" novalidate>
+      <h2 id="edit-title" class="detail-title">Edit tyre</h2>
+      <div class="form-grid">
+        <label class="span-2">SKU <input name="sku" maxlength="64" placeholder="Leave blank to generate"><small data-error="sku"></small></label>
+        <label>Brand <input name="brand" list="brands" required maxlength="60"><small data-error="brand"></small></label>
+        <label>Model <input name="model" required maxlength="80"><small data-error="model"></small></label>
+        <label>Width (mm) <input name="width" inputmode="numeric" required placeholder="205"><small data-error="width"></small></label>
+        <label>Profile <input name="aspect" inputmode="numeric" placeholder="55"><small data-error="aspect"></small></label>
+        <label>Rim (inches) <input name="rim" inputmode="decimal" required placeholder="16"><small data-error="rim"></small></label>
+        <label>Load index <input name="loadIndex" placeholder="91"><small data-error="loadIndex"></small></label>
+        <label>Speed rating <input name="speedRating" placeholder="V" maxlength="4"><small data-error="speedRating"></small></label>
+        <label>Tyre type <input name="type" list="types" maxlength="40" placeholder="Touring"><small data-error="type"></small></label>
+        <label>Vehicle <input name="vehicleType" list="vehicles" maxlength="40" placeholder="Sedan"><small data-error="vehicleType"></small></label>
+        <label>MRP <input name="mrp" inputmode="decimal" placeholder="Same as price"><small data-error="mrp"></small></label>
+        <label>Selling price <input name="price" inputmode="decimal" required><small data-error="price"></small></label>
+        <label>Stock <input name="stock" inputmode="numeric" placeholder="0"><small data-error="stock"></small></label>
+        <label class="check"><input name="runFlat" type="checkbox"> Run-flat</label>
+        <label class="check"><input name="active" type="checkbox"> Shown to customers</label>
+        <label class="span-2">Internal notes (never shown to customers) <input name="notes" maxlength="500"><small data-error="notes"></small></label>
+      </div>
+      <datalist id="brands"></datalist><datalist id="types"></datalist><datalist id="vehicles"></datalist>
+      <p id="edit-error" class="error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="delete" class="button danger" type="button">Delete tyre</button>
+        <span class="spacer"></span>
+        <button class="button" type="button" data-close>Cancel</button>
+        <button class="button primary" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Upload -->
+  <dialog id="import-dialog" class="detail admin-dialog" aria-labelledby="import-title">
+    <form id="import-form" class="detail-body">
+      <h2 id="import-title" class="detail-title">Upload inventory file</h2>
+      <p class="muted">CSV or Excel (.xlsx). Needs columns for brand, model, price and size (one "Size" column such as
+        205/55 R16 91V, or separate width / profile / rim). <a href="/api/admin/template.csv" download>Download a template</a>.</p>
+
+      <label class="file">File <input id="import-file" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></label>
+
+      <fieldset class="modes">
+        <legend>What should happen to tyres that are not in the file?</legend>
+        <label class="check"><input type="radio" name="mode" value="merge" checked> <span><b>Keep them</b> (merge): add new tyres and update the ones in the file.</span></label>
+        <label class="check"><input type="radio" name="mode" value="replace"> <span><b>Remove them</b> (replace): the inventory becomes exactly this file.</span></label>
+      </fieldset>
+
+      <div id="import-result" hidden>
+        <ul id="import-summary" class="summary"></ul>
+        <div id="import-errors" class="table-wrap errors" hidden>
+          <table><thead><tr><th>Row</th><th>SKU</th><th>Column</th><th>Problem</th></tr></thead><tbody></tbody></table>
+        </div>
+        <label id="confirm-remove" class="check danger-text" hidden><input type="checkbox"> <span></span></label>
+      </div>
+      <p id="import-error" class="error" role="alert" hidden></p>
+
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button class="button" type="button" data-close>Close</button>
+        <button id="import-preview" class="button" type="submit">Preview</button>
+        <button id="import-apply" class="button primary" type="button" disabled>Apply upload</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

@@ -33,5 +33,5 @@ None. This is the first change in the repository.
 
 - New Node.js service (HTTP API plus static web UI) packaged as one container.
 - New Google Cloud resources: one Cloud Run service, one Cloud Storage bucket, two Secret Manager secrets, one Artifact Registry repository.
-- New runtime dependencies: `express`, `@google-cloud/storage`, `csv-parse`, `read-excel-file`.
+- New runtime dependencies: `express`, `compression`, `csv-parse`, `read-excel-file`. Cloud Storage is reached through its JSON API directly, with no SDK.
 - Staff process change: the price list is maintained through the admin area instead of being shared as a spreadsheet.

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tyre Finder | Tyrex by TyreGuru</title>
+  <meta name="description" content="Find tyres by brand, size and type and see prices at Tyrex by TyreGuru.">
+  <meta name="theme-color" content="#0e0f12">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" id="home" aria-label="Tyrex by TyreGuru, start again">
+      <svg class="brand-icon" viewBox="0 0 48 48" aria-hidden="true">
+        <circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="5"/>
+        <circle cx="24" cy="24" r="8" fill="none" stroke="currentColor" stroke-width="3"/>
+        <path d="M24 16V5M24 43V32M16 24H5M43 24H32M18.3 18.3l-7.8-7.8M37.5 37.5l-7.8-7.8M18.3 29.7l-7.8 7.8M37.5 10.5l-7.8 7.8" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+      <span class="brand-text"><strong>TYREX</strong><span>by TyreGuru</span></span>
+    </a>
+
+    <form class="searchbox" id="search-form" role="search" autocomplete="off">
+      <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="q" type="text" inputmode="search" enterkeyhint="search" spellcheck="false" autocapitalize="off"
+             placeholder="Search brand, model or size, e.g. 205/55 R16"
+             role="combobox" aria-label="Search tyres" aria-autocomplete="list" aria-expanded="false" aria-controls="suggestions">
+      <button type="button" id="q-clear" class="icon-button" aria-label="Clear search" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      </button>
+      <ul id="suggestions" class="suggestions" role="listbox" aria-label="Suggestions" hidden></ul>
+    </form>
+
+    <button type="button" id="filters-open" class="button filters-open">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      Filters <span id="filters-badge" class="badge" hidden></span>
+    </button>
+  </header>
+
+  <p id="notice" class="notice" role="status" hidden></p>
+
+  <main class="layout">
+    <aside id="filters" class="filters" aria-label="Filters">
+      <div class="filters-head">
+        <h2>Filters</h2>
+        <button type="button" id="filters-close" class="icon-button" aria-label="Close filters">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div id="facets" class="facets"></div>
+      <div class="filters-foot">
+        <button type="button" id="filters-apply" class="button primary">Show tyres</button>
+      </div>
+    </aside>
+
+    <section class="results" aria-label="Results">
+      <div class="toolbar">
+        <h1 id="count" class="count" aria-live="polite">Loading tyres…</h1>
+        <label class="sort">
+          <span>Sort</span>
+          <select id="sort" aria-label="Sort results"></select>
+        </label>
+      </div>
+      <div id="chips" class="chips" aria-label="Active filters"></div>
+      <div id="grid" class="grid"></div>
+      <div id="empty" class="empty" hidden>
+        <h2>No tyres match</h2>
+        <p>Try removing a filter, or ask our staff. We can order most sizes.</p>
+        <button type="button" id="empty-clear" class="button primary">Clear all filters</button>
+      </div>
+      <button type="button" id="more" class="button more" hidden>Show more tyres</button>
+    </section>
+  </main>
+
+  <footer class="footnote">
+    <p id="price-note"></p>
+    <p id="updated" class="updated"></p>
+  </footer>
+
+  <dialog id="detail" class="detail" aria-labelledby="detail-title"></dialog>
+</body>
+</html>

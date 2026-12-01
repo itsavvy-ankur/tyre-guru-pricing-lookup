@@ -1,0 +1,240 @@
+# Tyrex by TyreGuru: tyre pricing lookup
+
+A touch-friendly tyre finder for the showroom kiosk, customers' phones and desktop browsers, with a
+password-protected admin area for maintaining the price list. Built to run on Google Cloud for close
+to nothing, and to run identically on a laptop.
+
+- **Customers** search by brand, size, tyre type, vehicle, price and more, with autocomplete and
+  live facet counts, and see per-tyre and set-of-four prices.
+- **Staff** upload the inventory as CSV or Excel, preview exactly what will change, and edit
+  individual tyres.
+- **One container** serves the UI and the API. The inventory is one JSON object in Cloud Storage.
+
+Requirements, design decisions and the task list are in [`openspec/`](openspec/changes/add-tyre-pricing-kiosk/).
+
+## Run it locally
+
+Needs Node.js 22 or newer. No Google Cloud account required.
+
+```sh
+npm ci
+npm run seed     # loads 235 sample tyres into .data/inventory.json
+npm start        # http://localhost:8080
+```
+
+| Page | Address |
+| --- | --- |
+| Tyre finder | http://localhost:8080/ |
+| Kiosk mode | http://localhost:8080/?kiosk=1 |
+| Admin | http://localhost:8080/admin/ (local sign-in: `admin` / `tyrex-admin`) |
+
+The sample tyres are real product lines with **invented prices and stock**; replace them through the
+admin upload. `npm run seed -- --force` restores the sample data at any time.
+
+The development sign-in exists only when `NODE_ENV` is not `production`. A production instance refuses
+to start without real accounts (see [Admin accounts](#admin-accounts)).
+
+### Tests
+
+```sh
+npm test
+```
+
+51 tests covering search, validation, import, storage, authentication and the HTTP API. They need no
+network. One of them exercises the Cloud Storage backend and is skipped unless an emulator is running:
+
+```sh
+docker run -d --rm --name fake-gcs -p 4443:4443 fsouza/fake-gcs-server -scheme http -public-host localhost:4443
+STORAGE_EMULATOR_HOST=http://localhost:4443 npm test
+docker rm -f fake-gcs
+```
+
+Browser checks (44 assertions across desktop, phone, portrait kiosk, offline and admin) are separate
+because they download a browser. See the header of [`e2e/browser.mjs`](e2e/browser.mjs).
+
+### Run the production container locally
+
+```sh
+docker build -t tyre-pricing-lookup .
+docker run --rm -p 8080:8080 -e NODE_ENV=development -v "$PWD/.data:/app/.data" tyre-pricing-lookup
+```
+
+`NODE_ENV=development` enables the development sign-in. Leave it out to test production behaviour, in
+which case you must pass `ADMIN_USERS` and `SESSION_SECRET`.
+
+## Using the admin area
+
+**Upload file** accepts CSV or Excel `.xlsx` (first sheet). Column headings are matched ignoring case,
+spaces and order, and common alternatives are understood:
+
+| Field | Accepted headings | Notes |
+| --- | --- | --- |
+| Brand (required) | brand, make, manufacturer | |
+| Model (required) | model, pattern, tread, product, name | |
+| Size (required) | size, tyre size | e.g. `205/55 R16 91V`; fills width, profile, rim, load index and speed rating |
+| ...or separately | width, profile / aspect ratio, rim / rim size / diameter, load index, speed rating | Explicit columns win over the size column |
+| Price (required) | price, selling price, offer price, our price, sale price | `₹`, `Rs.` and thousands commas are ignored |
+| MRP | mrp, list price | Defaults to the price; may not be lower than it |
+| SKU | sku, code, item code, product code, part no | Generated from brand, model and size when blank |
+| Tyre type | type, tyre type, category | e.g. Touring, Performance, All-Terrain |
+| Vehicle | vehicle type, vehicle, segment | e.g. Hatchback, Sedan, SUV |
+| Run-flat | run flat, rft | yes / no |
+| Stock | stock, qty, quantity | Customers only ever see "In stock" or "On order" |
+| Shown | active, status | `no` or `inactive` hides the tyre from customers |
+| Notes | notes, remarks, comments | Internal only |
+
+Every upload is previewed first: how many tyres would be added, updated, left alone and removed, plus
+every problem row with its row number. **An upload is applied only if every row is valid.**
+
+- **Merge** adds and updates the tyres in the file and leaves the rest alone.
+- **Replace** makes the inventory exactly match the file, and asks you to confirm the number removed.
+
+**Export CSV** downloads the whole inventory in a form you can edit and upload again.
+
+Customers' screens pick up changes within about two minutes without anyone touching them.
+
+## Kiosk setup
+
+Open the tyre finder with `?kiosk=1`. That turns on:
+
+- automatic reset to the start screen after 90 seconds without a touch (change with `&idle=120`),
+- larger text and controls, no text selection, no context menu, no links out of the app,
+- self-reload when a new version is deployed and nobody is using the screen.
+
+Locking the device to the page is the browser's job. With Chrome or Chromium:
+
+```sh
+chromium --kiosk --noerrdialogs --disable-pinch --overscroll-history-navigation=0 \
+  "https://YOUR-SERVICE-URL/?kiosk=1"
+```
+
+Do not use incognito or guest mode: the kiosk keeps the last price list in browser storage so it can
+start and keep working when the network is down. When it is offline it says so and shows the time of
+the prices it has.
+
+On phones the same address works in any browser and can be added to the home screen as an app.
+
+## Deploy to Google Cloud
+
+Prerequisites: a Google Cloud project with billing enabled, the `gcloud` CLI signed in
+(`gcloud auth login`), and Node.js (used once to hash the first admin password).
+
+```sh
+PROJECT_ID=your-project-id ./deploy/deploy.sh
+```
+
+The script is safe to re-run; run it again to ship a new version. It:
+
+1. enables the Cloud Run, Cloud Build, Artifact Registry, Secret Manager and Cloud Storage APIs,
+2. creates a private, versioned bucket for the inventory (20 old versions kept),
+3. creates a service account that can touch only that bucket and two secrets,
+4. generates a session secret and asks you for the first admin's username and password,
+5. builds the container and deploys it to Cloud Run (scale to zero, at most 2 instances, 256 MiB),
+6. prints the addresses for the tyre finder, the kiosk and the admin area.
+
+The deployed inventory starts empty: sign in to the admin area and upload your file.
+
+> The script has been syntax-checked and linted, and the container has been run in production mode
+> against a Cloud Storage emulator, but **it has not yet been run against a real project**. Expect to
+> watch the first run.
+
+### What it costs
+
+| Resource | Use | Always-free allowance |
+| --- | --- | --- |
+| Cloud Run | Scales to zero. A catalogue request takes a few milliseconds of CPU. | 2 million requests, 180,000 vCPU-seconds and 360,000 GiB-seconds a month |
+| Cloud Storage | One object of well under 1 MB, plus 20 old versions | 5 GB a month, but only in `us-east1`, `us-west1` and `us-central1` |
+| Secret Manager | 2 secrets | 6 active secret versions |
+| Artifact Registry | 3 images of roughly 60 MB compressed | 0.5 GB |
+| Cloud Build | A two-minute build per deploy | 2,500 build-minutes a month |
+
+At showroom traffic this stays inside the free allowances. The one exception is the bucket when
+deployed to the default region, Mumbai (`asia-south1`), where storage is not in the free tier: that is
+a fraction of a cent a month for this much data. Use `REGION=us-central1` to make it strictly free in
+exchange for a slower background price refresh (customers never wait on it).
+
+Free allowances and prices change. Check the [Cloud Run](https://cloud.google.com/run/pricing) and
+[Cloud Storage](https://cloud.google.com/storage/pricing) pricing pages, and set a
+[budget alert](https://cloud.google.com/billing/docs/how-to/budgets) of a few dollars on the project.
+
+### Admin accounts
+
+Accounts live in the `tyre-admin-users` secret as comma-separated `username:hash` pairs.
+
+```sh
+npm run hash-password -- asha                      # prompts for a password, prints  asha:scrypt$...
+gcloud secrets versions access latest --secret tyre-admin-users          # current accounts
+printf '%s' 'owner:scrypt$...,asha:scrypt$...' | gcloud secrets versions add tyre-admin-users --data-file=-
+gcloud run services update tyre-pricing-lookup --region asia-south1 --update-secrets ADMIN_USERS=tyre-admin-users:latest
+```
+
+Removing someone from the secret and redeploying ends their access, including any session they still
+have open. Rotating `tyre-session-secret` signs everyone out.
+
+### Undoing a bad upload
+
+Every change creates a new version of the inventory object; the previous 20 are kept.
+
+```sh
+gcloud storage ls -a gs://YOUR-BUCKET/inventory.json                     # list versions
+gcloud storage cp "gs://YOUR-BUCKET/inventory.json#GENERATION" gs://YOUR-BUCKET/inventory.json
+```
+
+Locally, the same history is in `.data/backups/`.
+
+### Rolling back a release
+
+```sh
+gcloud run revisions list --service tyre-pricing-lookup --region asia-south1
+gcloud run services update-traffic tyre-pricing-lookup --region asia-south1 --to-revisions REVISION=100
+```
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `8080` | Listening port |
+| `STORAGE` | `file` | `file` or `gcs` |
+| `DATA_FILE` | `.data/inventory.json` | Inventory file when `STORAGE=file` |
+| `GCS_BUCKET` | | Bucket when `STORAGE=gcs` |
+| `GCS_ACCESS_TOKEN` | | Only for using a real bucket from a laptop: `$(gcloud auth print-access-token)` |
+| `ADMIN_USERS` | development account | `username:hash` pairs; required in production |
+| `SESSION_SECRET` | development value | 32+ random characters; required in production |
+| `CURRENCY`, `LOCALE` | `INR`, `en-IN` | Price formatting |
+| `SHOWROOM_NAME` | `Tyrex by TyreGuru` | Page title |
+| `PRICE_NOTE` | "Prices are per tyre. Please confirm..." | Footer note, e.g. to say whether GST and fitting are included |
+
+## API for other clients
+
+The same catalogue is available to a native mobile app or any other client. All responses are JSON.
+
+| Operation | Purpose |
+| --- | --- |
+| `GET /api/catalogue` | Whole public catalogue with display settings. Supports `If-None-Match`. |
+| `GET /api/tyres?q=&brand=&width=&aspect=&rim=&type=&vehicleType=&speedRating=&priceMin=&priceMax=&inStock=&runFlat=&sort=&page=&pageSize=` | Search with facet counts. Repeat a parameter or use commas for several values. |
+| `GET /api/suggest?q=` | Autocomplete suggestions; accepts the same filters. |
+| `GET /api/health` | Health check |
+
+Stock quantities, hidden tyres and internal notes are never returned by these operations.
+
+## Project layout
+
+```
+server/            HTTP app, validation, import, storage backends, authentication
+web/               Customer UI (no build step), service worker, manifest
+web/shared/        Search engine used by both the browser and the server
+web/admin/         Admin UI
+data/              Sample inventory
+scripts/           seed, hash-password, sample and icon generators
+test/              Automated tests (npm test)
+e2e/               Browser checks (optional)
+deploy/            Google Cloud deployment script
+openspec/          Requirements, design and tasks
+```
+
+## Not included yet
+
+- Alloy wheels. The catalogue and search cover tyres only.
+- Ordering, payments, customer accounts, and lookup by vehicle registration or model.
+- Google sign-in for admins (accounts are username and password).
+- A custom domain. The service is reachable on its `run.app` address; Firebase Hosting can front it for free.
