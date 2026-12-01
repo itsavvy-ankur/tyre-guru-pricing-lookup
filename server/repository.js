@@ -1,14 +1,16 @@
-// Cached, conflict-safe access to the inventory document.
+// Cached, conflict-safe access to the inventory document, which holds one list per catalogue kind.
 
-import { toPublic } from './inventory.js';
+import { KINDS } from './kinds.js';
 import { ConflictError } from './store.js';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
+
+const kinds = Object.values(KINDS);
 
 export class Repository {
   #store;
   #ttl;
-  #cache = null; // { items, version, updatedAt, publicItems }
+  #cache = null; // { version, updatedAt, all: { tyre, alloy, service }, public: { tyre, alloy, service } }
   #checkedAt = 0;
   #refreshing = null;
   #queue = Promise.resolve();
@@ -19,13 +21,13 @@ export class Repository {
   }
 
   #adopt(doc, version) {
-    const items = doc?.items ?? [];
-    this.#cache = {
-      items,
-      version,
-      updatedAt: doc?.updatedAt ?? null,
-      publicItems: items.filter((t) => t.active).map(toPublic),
-    };
+    const all = {};
+    const shown = {};
+    for (const kind of kinds) {
+      all[kind.id] = doc?.[kind.collection] ?? [];
+      shown[kind.id] = all[kind.id].filter((r) => r.active).map(kind.toPublic);
+    }
+    this.#cache = { version, updatedAt: doc?.updatedAt ?? null, all, public: shown };
     this.#checkedAt = Date.now();
     return this.#cache;
   }
@@ -47,16 +49,21 @@ export class Repository {
   }
 
   /**
-   * Applies `fn(items) -> nextItems` to the latest inventory and saves it.
-   * If another writer got in first, the change is re-applied to their result.
-   * `fn` may throw to abort; it may run more than once.
+   * Applies `fn(records) -> nextRecords` to the latest list of one kind and saves the document,
+   * leaving the other kinds untouched. If another writer got in first, the change is re-applied
+   * to their result. `fn` may throw to abort; it may run more than once.
    */
-  mutate(fn, user) {
+  mutate(kind, fn, user) {
     const run = async () => {
       for (let attempt = 0; ; attempt++) {
         const { doc, version } = await this.#store.read();
-        const items = await fn(doc?.items ?? []);
-        const next = { schemaVersion: SCHEMA_VERSION, updatedAt: new Date().toISOString(), updatedBy: user ?? null, items };
+        const next = {
+          ...Object.fromEntries(kinds.map((k) => [k.collection, doc?.[k.collection] ?? []])),
+          [kind.collection]: await fn(doc?.[kind.collection] ?? []),
+          schemaVersion: SCHEMA_VERSION,
+          updatedAt: new Date().toISOString(),
+          updatedBy: user ?? null,
+        };
         try {
           return this.#adopt(next, await this.#store.write(next, version));
         } catch (err) {

@@ -11,6 +11,39 @@ Each tyre SHALL have a unique SKU, brand, model, width, rim diameter and selling
 - **WHEN** a tyre is saved with only SKU, brand, model, width, rim diameter and selling price
 - **THEN** it is accepted, with MRP equal to the selling price, stock zero and active set
 
+### Requirement: Alloy wheel record
+Each alloy wheel SHALL have a unique SKU, brand, design, wheel size (diameter) and selling price, and MAY have wheel width, bolt pattern (PCD), offset, centre bore, finish, list price (MRP), stock quantity, active flag and internal notes. Bolt patterns SHALL be stored in one canonical form however they are typed.
+
+#### Scenario: Bolt pattern spelling
+- **WHEN** wheels are saved with bolt patterns written "5X114.3", "5 x 114.3" and "5-114.3"
+- **THEN** all three are stored as "5x114.3" and appear as one value to customers
+
+#### Scenario: Combined size
+- **WHEN** an uploaded row gives the size as "17x7.5" or "7.5J x 17"
+- **THEN** the wheel is recorded with diameter 17 and width 7.5
+
+### Requirement: Service record
+Each service SHALL have a unique SKU, service type, name and price, and MAY have a description, a charging unit, a "from" price flag, a duration in minutes, an active flag and internal notes. A price of zero SHALL be accepted for services.
+
+#### Scenario: Free service
+- **WHEN** a service is saved with price 0
+- **THEN** it is accepted
+
+#### Scenario: Missing type
+- **WHEN** a service is submitted without a service type
+- **THEN** it is rejected with a message identifying the service type field
+
+### Requirement: Separate catalogues
+Tyres, alloy wheels and services SHALL be managed as three separate catalogues. Every inventory management capability (listing, single-entry editing, batch upload with preview, merge and replace, export and template) SHALL be available for each, and a change to one catalogue SHALL NOT alter the others.
+
+#### Scenario: Replacing services
+- **WHEN** an administrator replaces the services catalogue from a file
+- **THEN** the tyres and alloy wheels are unchanged
+
+#### Scenario: Upload to the wrong catalogue
+- **WHEN** an administrator uploads a tyre sheet while managing alloy wheels
+- **THEN** the upload is refused or reported with row errors, and nothing is changed
+
 ### Requirement: Validation
 The system SHALL reject a tyre whose required fields are missing, whose numeric fields are not numbers within plausible tyre ranges, whose selling price is not greater than zero, or whose MRP is lower than its selling price, and SHALL name each offending field.
 

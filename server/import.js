@@ -1,40 +1,14 @@
-// Batch import: file bytes -> rows -> validated tyres -> diff against the current inventory.
+// Batch import: file bytes -> rows -> validated records -> diff against the current inventory.
+// Works for any catalogue kind (tyres by default); see kinds.js.
 
 import { parse as parseCsv } from 'csv-parse/sync';
 import { readSheet } from 'read-excel-file/node';
-import { FIELDS, harmonise, normalizeTyre, sameData } from './inventory.js';
+import { harmonise, sameData } from './inventory.js';
+import { KINDS } from './kinds.js';
 
 export const MAX_ROWS = 20_000;
-const SIZE_FIELDS = new Set(['width', 'aspect', 'rim', 'loadIndex', 'speedRating']);
 
 export class ImportError extends Error {}
-
-const ALIASES = {
-  sku: ['sku', 'code', 'itemcode', 'productcode', 'partno', 'partnumber'],
-  brand: ['brand', 'make', 'manufacturer'],
-  model: ['model', 'pattern', 'tread', 'product', 'name'],
-  size: ['size', 'tyresize', 'tiresize'],
-  width: ['width', 'sectionwidth'],
-  aspect: ['aspect', 'aspectratio', 'profile', 'series'],
-  rim: ['rim', 'rimsize', 'rimdiameter', 'diameter', 'inch'],
-  loadIndex: ['loadindex', 'load', 'li'],
-  speedRating: ['speedrating', 'speed', 'speedindex', 'si'],
-  type: ['type', 'tyretype', 'tiretype', 'category'],
-  vehicleType: ['vehicletype', 'vehicle', 'segment'],
-  runFlat: ['runflat', 'rft'],
-  mrp: ['mrp', 'listprice'],
-  price: ['price', 'sellingprice', 'offerprice', 'ourprice', 'saleprice'],
-  stock: ['stock', 'qty', 'quantity', 'stockqty'],
-  active: ['active', 'status'],
-  notes: ['notes', 'remarks', 'comment', 'comments'],
-};
-
-const HEADER_TO_FIELD = new Map(Object.entries(ALIASES).flatMap(([field, names]) => names.map((n) => [n, field])));
-
-export const CSV_COLUMNS = [
-  'sku', 'brand', 'model', 'width', 'aspect', 'rim', 'load_index', 'speed_rating',
-  'type', 'vehicle_type', 'run_flat', 'mrp', 'price', 'stock', 'active', 'notes',
-];
 
 function headerKey(cell) {
   return String(cell ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -61,16 +35,14 @@ export async function readRows(buffer) {
   }
 }
 
-/** Maps a sheet's rows to raw tyre objects keyed by field name, with their spreadsheet row numbers. */
-export function mapRows(rows) {
+/** Maps a sheet's rows to raw records keyed by field name, with their spreadsheet row numbers. */
+export function mapRows(rows, kind = KINDS.tyre) {
   const headerIndex = rows.findIndex((r) => r?.some((c) => String(c ?? '').trim() !== ''));
   if (headerIndex < 0) throw new ImportError('The file has no rows');
-  const columns = rows[headerIndex].map((cell) => HEADER_TO_FIELD.get(headerKey(cell)) ?? null);
+  const columns = rows[headerIndex].map((cell) => kind.headerToField.get(headerKey(cell)) ?? null);
 
   const present = new Set(columns.filter(Boolean));
-  const missing = [];
-  for (const f of ['brand', 'model', 'price']) if (!present.has(f)) missing.push(f);
-  if (!present.has('size') && !(present.has('width') && present.has('rim'))) missing.push('size (or width and rim)');
+  const missing = kind.missingColumns(present);
   if (missing.length) throw new ImportError(`Missing required column(s): ${missing.join(', ')}`);
 
   const out = [];
@@ -83,7 +55,7 @@ export function mapRows(rows) {
     });
     out.push({ row: i + 1, raw });
   }
-  if (!out.length) throw new ImportError('The file has a header row but no tyres');
+  if (!out.length) throw new ImportError(`The file has a header row but no ${kind.noun}s`);
   if (out.length > MAX_ROWS) throw new ImportError(`The file has more than ${MAX_ROWS} rows`);
   return out;
 }
@@ -93,7 +65,8 @@ export function mapRows(rows) {
  * Returns { summary, errors, items } where items is the resulting inventory
  * (only meaningful when errors is empty).
  */
-export function planImport(current, mapped, { mode = 'merge', user = null, now = new Date().toISOString() } = {}) {
+export function planImport(current, mapped, { mode = 'merge', user = null, now = new Date().toISOString(), kind = KINDS.tyre } = {}) {
+  const composite = Object.entries(kind.composite ?? {});
   if (mode !== 'merge' && mode !== 'replace') throw new ImportError('Mode must be "merge" or "replace"');
   const errors = [];
   const incoming = [];
@@ -101,7 +74,7 @@ export function planImport(current, mapped, { mode = 'merge', user = null, now =
   const bySku = new Map(current.map((t) => [t.sku, t]));
 
   for (const { row, raw } of mapped) {
-    const { tyre, errors: rowErrors } = normalizeTyre(raw);
+    const { record: tyre, errors: rowErrors } = kind.normalize(raw);
     for (const e of rowErrors) errors.push({ row, sku: tyre.sku || null, ...e });
     if (rowErrors.length) continue;
     if (firstRowBySku.has(tyre.sku)) {
@@ -113,22 +86,22 @@ export function planImport(current, mapped, { mode = 'merge', user = null, now =
     // the tyre type or notes of tyres that are already in the inventory.
     const before = mode === 'merge' ? bySku.get(tyre.sku) : null;
     if (before) {
-      for (const field of FIELDS) {
-        const supplied = field in raw || ('size' in raw && SIZE_FIELDS.has(field));
+      for (const field of kind.fields) {
+        const supplied = field in raw || composite.some(([column, covers]) => column in raw && covers.includes(field));
         if (!supplied) tyre[field] = before[field];
       }
-      if (!('mrp' in raw)) tyre.mrp = Math.max(before.mrp, tyre.price);
+      if (kind.fields.includes('mrp') && !('mrp' in raw)) tyre.mrp = Math.max(before.mrp, tyre.price);
     }
     incoming.push(tyre);
   }
 
-  harmonise(incoming, mode === 'merge' ? current : []);
+  harmonise(incoming, mode === 'merge' ? current : [], kind.harmonise);
 
   const summary = { total: mapped.length, added: 0, updated: 0, unchanged: 0, removed: 0 };
   const stamped = incoming.map((t) => {
     const before = bySku.get(t.sku);
     if (!before) summary.added++;
-    else if (sameData(before, t)) {
+    else if (sameData(before, t, kind.fields)) {
       summary.unchanged++;
       return before;
     } else summary.updated++;
@@ -154,18 +127,12 @@ function csvCell(value) {
   return /[",\r\n]/.test(s) || s !== s.trim() ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-const COLUMN_FIELDS = FIELDS; // same order as CSV_COLUMNS
-
-export function toCsv(items) {
-  const lines = [CSV_COLUMNS.join(',')];
-  for (const t of items) lines.push(COLUMN_FIELDS.map((f) => csvCell(t[f])).join(','));
+export function toCsv(items, kind = KINDS.tyre) {
+  const lines = [kind.csvColumns.join(',')];
+  for (const t of items) lines.push(kind.fields.map((f) => csvCell(t[f])).join(','));
   return lines.join('\r\n') + '\r\n';
 }
 
-export function templateCsv() {
-  return (
-    CSV_COLUMNS.join(',') +
-    '\r\n' +
-    'MIC-PRIMACY4-2055516-91V,Michelin,Primacy 4,205,55,16,91,V,Touring,Sedan,no,9800,8990,8,yes,\r\n'
-  );
+export function templateCsv(kind = KINDS.tyre) {
+  return `${kind.csvColumns.join(',')}\r\n${kind.template}\r\n`;
 }

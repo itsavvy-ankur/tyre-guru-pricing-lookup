@@ -1,13 +1,17 @@
-# Tyrex by TyreGuru: tyre pricing lookup
+# Tyrex by TyreGuru: tyre, alloy and service pricing lookup
 
-A touch-friendly tyre finder for the showroom kiosk, customers' phones and desktop browsers, with a
+A touch-friendly finder for tyres, alloy wheels and tyre services on the showroom kiosk, customers' phones and desktop browsers, with a
 password-protected admin area for maintaining the price list. Built to run on Google Cloud for close
 to nothing, and to run identically on a laptop.
 
-- **Customers** search by brand, size, tyre type, vehicle, price and more, with autocomplete and
-  live facet counts, and see per-tyre and set-of-four prices.
-- **Staff** upload the inventory as CSV or Excel, preview exactly what will change, and edit
-  individual tyres.
+- **Customers** search tyres by brand, size, tyre type, vehicle, price and more, with autocomplete
+  and live facet counts, and see per-tyre and set-of-four prices.
+- **Alloy wheels** have their own finder: wheel size, bolt pattern (PCD), brand and finish, with
+  per-wheel and set prices.
+- **Services** such as tyre fitting, puncture repair, wheel alignment and balancing are listed with
+  their prices, filterable by service type.
+- **Staff** upload each catalogue as CSV or Excel, preview exactly what will change, and edit
+  individual entries.
 - **One container** serves the UI and the API. The inventory is one JSON object in Cloud Storage.
 
 Requirements, design decisions and the task list are in [`openspec/`](openspec/changes/add-tyre-pricing-kiosk/).
@@ -18,18 +22,19 @@ Needs Node.js 22 or newer. No Google Cloud account required.
 
 ```sh
 npm ci
-npm run seed     # loads 235 sample tyres into .data/inventory.json
+npm run seed     # loads sample tyres, alloy wheels and services into .data/inventory.json
 npm start        # http://localhost:8080
 ```
 
 | Page | Address |
 | --- | --- |
-| Tyre finder | http://localhost:8080/ |
+| Finder (tyres, alloys, services) | http://localhost:8080/ |
 | Kiosk mode | http://localhost:8080/?kiosk=1 |
 | Admin | http://localhost:8080/admin/ (local sign-in: `admin` / `tyrex-admin`) |
 
-The sample tyres are real product lines with **invented prices and stock**; replace them through the
-admin upload. `npm run seed -- --force` restores the sample data at any time.
+The sample data (235 tyres, 115 alloy wheels, 16 services) uses real tyre lines and wheel brands, but
+the **wheel designs, every price and every stock level are invented**; replace them through the admin
+upload. `npm run seed -- --force` restores the sample data at any time.
 
 The development sign-in exists only when `NODE_ENV` is not `production`. A production instance refuses
 to start without real accounts (see [Admin accounts](#admin-accounts)).
@@ -40,7 +45,8 @@ to start without real accounts (see [Admin accounts](#admin-accounts)).
 npm test
 ```
 
-52 tests covering search, validation, import, storage, authentication and the HTTP API. They need no
+64 tests covering search, validation, import, storage, authentication and the HTTP API for all three
+catalogues. They need no
 network. One of them exercises the Cloud Storage backend and is skipped unless an emulator is running:
 
 ```sh
@@ -49,7 +55,7 @@ STORAGE_EMULATOR_HOST=http://localhost:4443 npm test
 docker rm -f fake-gcs
 ```
 
-Browser checks (44 assertions across desktop, phone, portrait kiosk, offline and admin) are separate
+Browser checks (69 assertions across desktop, phone, portrait kiosk, offline and admin) are separate
 because they download a browser. See the header of [`e2e/browser.mjs`](e2e/browser.mjs).
 
 ### Run the production container locally
@@ -64,8 +70,15 @@ which case you must pass `ADMIN_USERS` and `SESSION_SECRET`.
 
 ## Using the admin area
 
+The admin area has a tab for each catalogue: **Tyres**, **Alloy wheels** and **Services**. Each is
+uploaded, exported and edited on its own, and changing one never touches the others. A catalogue with
+no entries is simply not offered to customers.
+
 **Upload file** accepts CSV or Excel `.xlsx` (first sheet). Column headings are matched ignoring case,
-spaces and order, and common alternatives are understood:
+spaces and order, and common alternatives are understood. **Download a template** in the upload dialog
+gives a correctly headed file for the catalogue you are on.
+
+### Tyres
 
 | Field | Accepted headings | Notes |
 | --- | --- | --- |
@@ -83,23 +96,55 @@ spaces and order, and common alternatives are understood:
 | Shown | active, status | `no` or `inactive` hides the tyre from customers |
 | Notes | notes, remarks, comments | Internal only |
 
-Every upload is previewed first: how many tyres would be added, updated, left alone and removed, plus
+### Alloy wheels
+
+| Field | Accepted headings | Notes |
+| --- | --- | --- |
+| Brand (required) | brand, make, manufacturer | |
+| Design (required) | model, design, style, name | |
+| Size (required) | size, wheel size | e.g. `17x7.5` or `7.5J x 17`; fills diameter and width |
+| ...or separately | diameter / dia / inch / rim, width / wheel width | Diameter 10 to 26 inches; width optional |
+| Bolt pattern | pcd, bolt pattern | `5x114.3`; `5X114.3`, `5 x 114.3` and `5-114.3` are stored the same way |
+| Offset | offset, et | Millimetres, e.g. `40` or `ET40` |
+| Centre bore | centre bore, center bore, cb | Millimetres |
+| Finish | finish, colour, color | e.g. Gloss Black |
+| Price (required), MRP, SKU, Stock, Shown, Notes | as for tyres | |
+
+Customers are reminded to confirm fitment with staff; the system does not match wheels to car models.
+
+### Services
+
+| Field | Accepted headings | Notes |
+| --- | --- | --- |
+| Service type (required) | category, service type, type, group | e.g. Wheel alignment; becomes the filter customers see |
+| Name (required) | name, service, title | |
+| Price (required) | price, charges, rate | `0` is shown to customers as "Free" |
+| Description | description, details | Shown to customers |
+| Unit | unit, per | e.g. `per tyre`, `per vehicle` |
+| From price | price from, from | `yes` shows the price as "From ₹..." |
+| Duration | duration, minutes, mins, time | Shown as "About 30 min" |
+| SKU, Shown, Notes | as for tyres | Services have no stock |
+
+### How uploads behave
+
+Every upload is previewed first: how many entries would be added, updated, left alone and removed, plus
 every problem row with its row number. **An upload is applied only if every row is valid.**
 
-- **Merge** adds and updates the tyres in the file and leaves the rest alone. It only touches the columns
+- **Merge** adds and updates the entries in the file and leaves the rest alone. It only touches the columns
   the file has, so a sheet with just SKU, brand, model, size and price updates prices without disturbing
   stock, tyre type or notes.
-- **Replace** makes the inventory exactly match the file, and asks you to confirm the number removed.
+- **Replace** makes that catalogue exactly match the file, and asks you to confirm the number removed.
 
-**Export CSV** downloads the whole inventory in a form you can edit and upload again.
+**Export CSV** downloads the current catalogue in a form you can edit and upload again.
 
 Customers' screens pick up changes within about two minutes without anyone touching them.
 
 ## Kiosk setup
 
-Open the tyre finder with `?kiosk=1`. That turns on:
+Open the finder with `?kiosk=1`. That turns on:
 
-- automatic reset to the start screen after 90 seconds without a touch (change with `&idle=120`),
+- automatic reset to the tyre finder, with every filter cleared, after 90 seconds without a touch
+  (change with `&idle=120`),
 - larger text and controls, no text selection, no context menu, no links out of the app,
 - self-reload when a new version is deployed and nobody is using the screen.
 
@@ -134,7 +179,8 @@ The script is safe to re-run; run it again to ship a new version. It:
 5. builds the container and deploys it to Cloud Run (scale to zero, at most 2 instances, 256 MiB),
 6. prints the addresses for the tyre finder, the kiosk and the admin area.
 
-The deployed inventory starts empty: sign in to the admin area and upload your file.
+The deployed inventory starts empty: sign in to the admin area and upload a file for each catalogue
+you want customers to see.
 
 > The script has been syntax-checked and linted, and the container has been run in production mode
 > against a Cloud Storage emulator, but **it has not yet been run against a real project**. Expect to
@@ -212,21 +258,23 @@ The same catalogue is available to a native mobile app or any other client. All 
 
 | Operation | Purpose |
 | --- | --- |
-| `GET /api/catalogue` | Whole public catalogue with display settings. Supports `If-None-Match`. |
+| `GET /api/catalogue` | Whole public catalogue (`items` = tyres, `alloys`, `services`) with display settings. Supports `If-None-Match`. |
 | `GET /api/tyres?q=&brand=&width=&aspect=&rim=&type=&vehicleType=&speedRating=&priceMin=&priceMax=&inStock=&runFlat=&sort=&page=&pageSize=` | Search with facet counts. Repeat a parameter or use commas for several values. |
-| `GET /api/suggest?q=` | Autocomplete suggestions; accepts the same filters. |
+| `GET /api/alloys?q=&diameter=&pcd=&brand=&finish=&width=&priceMin=&priceMax=&inStock=&sort=&page=&pageSize=` | Alloy wheel search with facet counts. |
+| `GET /api/services?q=&category=&sort=` | Services, optionally filtered by type. |
+| `GET /api/suggest?q=&kind=tyre\|alloy\|service` | Autocomplete suggestions; accepts the same filters. |
 | `GET /api/health` | Health check |
 
-Stock quantities, hidden tyres and internal notes are never returned by these operations.
+Stock quantities, hidden entries and internal notes are never returned by these operations.
 
 ## Project layout
 
 ```
-server/            HTTP app, validation, import, storage backends, authentication
+server/            HTTP app, catalogue definitions, validation, import, storage, authentication
 web/               Customer UI (no build step), service worker, manifest
 web/shared/        Search engine used by both the browser and the server
 web/admin/         Admin UI
-data/              Sample inventory
+data/              Sample tyres, alloy wheels and services
 scripts/           seed, hash-password, sample and icon generators
 test/              Automated tests (npm test)
 e2e/               Browser checks (optional)
@@ -236,7 +284,7 @@ openspec/          Requirements, design and tasks
 
 ## Not included yet
 
-- Alloy wheels. The catalogue and search cover tyres only.
-- Ordering, payments, customer accounts, and lookup by vehicle registration or model.
+- Matching alloy wheels or tyres to a car by registration or model. Fitment is confirmed by staff.
+- Service booking, ordering, payments and customer accounts.
 - Google sign-in for admins (accounts are username and password).
 - A custom domain. The service is reachable on its `run.app` address; Firebase Hosting can front it for free.

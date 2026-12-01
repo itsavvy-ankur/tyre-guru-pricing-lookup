@@ -1,8 +1,9 @@
-// Regenerates data/sample-inventory.csv. The tyres are real product lines but the
-// prices and stock levels are invented for demonstration only.
+// Regenerates the sample data in data/. Tyre lines and wheel brands are real, but the wheel
+// designs, every price and every stock level are invented for demonstration only.
 import fs from 'node:fs';
 import { toCsv } from '../server/import.js';
-import { normalizeTyre } from '../server/inventory.js';
+import { normalizeAlloy, normalizeService, normalizeTyre } from '../server/inventory.js';
+import { KINDS } from '../server/kinds.js';
 
 // brand, price factor, [model, type, vehicle, tier factor, sizes group, run-flat?]
 const RANGE = [
@@ -43,7 +44,7 @@ for (const [brand, brandFactor, models] of RANGE) {
       const mrp = Math.round((base * brandFactor * tier) / 50) * 50;
       const price = Math.round((mrp * (1 - [0, 0.05, 0.08, 0.1, 0.12, 0.15][Math.floor(rand() * 6)])) / 10) * 10;
       const stock = rand() < 0.15 ? 0 : Math.floor(rand() * 24) + 1;
-      const { tyre, errors } = normalizeTyre({ brand, model, size: `${size} ${loadIndex}${speedRating}`, type, vehicleType, runFlat, mrp, price, stock });
+      const { record: tyre, errors } = normalizeTyre({ brand, model, size: `${size} ${loadIndex}${speedRating}`, type, vehicleType, runFlat, mrp, price, stock });
       if (errors.length) throw new Error(JSON.stringify(errors));
       tyres.push(tyre);
     }
@@ -51,3 +52,78 @@ for (const [brand, brandFactor, models] of RANGE) {
 }
 fs.writeFileSync(new URL('../data/sample-inventory.csv', import.meta.url), toCsv(tyres));
 console.log(`Wrote ${tyres.length} sample tyres`);
+
+// ---- Alloy wheels ---------------------------------------------------------------
+
+// brand, price factor, designs
+const WHEELS = [
+  ['Neo Wheels', 0.8, ['Storm', 'Vector', 'Blade']],
+  ['Plati', 0.85, ['Aero', 'Raptor', 'Spyder']],
+  ['HRS', 0.9, ['H-Five', 'Trail Pro']],
+  ['Lenso', 1.1, ['Jager Dyna', 'Venom']],
+  ['Enkei', 1.4, ['Tsunami', 'Kojin']],
+  ['Momo', 1.5, ['Massimo', 'Revenge']],
+  ['OZ Racing', 2.0, ['Leggera', 'Rally Sport']],
+  ['BBS', 2.6, ['Classic Mesh', 'Sprint']],
+];
+// diameter, width, offset, [pcd, centre bore] options
+const FITMENTS = [
+  [14, 5.5, 38, [['4x100', 67.1]]],
+  [15, 6.5, 38, [['4x100', 67.1], ['5x114.3', 73.1]]],
+  [16, 7, 40, [['4x100', 67.1], ['5x114.3', 73.1], ['5x112', 66.6]]],
+  [17, 7.5, 40, [['5x114.3', 73.1], ['5x112', 66.6], ['6x139.7', 106.1]]],
+  [18, 8, 42, [['5x114.3', 73.1], ['5x112', 66.6], ['6x139.7', 106.1]]],
+  [20, 9, 35, [['5x120', 72.6], ['6x139.7', 106.1]]],
+];
+const FINISHES = ['Gloss Black', 'Matte Black', 'Machined Black', 'Silver', 'Gunmetal', 'Bronze'];
+
+const alloys = [];
+for (const [brand, brandFactor, designs] of WHEELS) {
+  for (const model of designs) {
+    const finishes = FINISHES.filter(() => rand() < 0.4).slice(0, 2);
+    if (!finishes.length) finishes.push('Gloss Black');
+    for (const [diameter, width, offset, options] of FITMENTS) {
+      if (rand() < 0.4) continue;
+      const [pcd, centreBore] = options[Math.floor(rand() * options.length)];
+      for (const finish of finishes) {
+        const mrp = Math.round(((3500 + (diameter - 14) * 1900) * brandFactor * (finish.startsWith('Machined') ? 1.1 : 1)) / 50) * 50;
+        const price = Math.round((mrp * (1 - [0, 0.05, 0.08, 0.1, 0.12][Math.floor(rand() * 5)])) / 10) * 10;
+        const stock = rand() < 0.2 ? 0 : Math.floor(rand() * 4) * 4 + 4;
+        const { record, errors } = normalizeAlloy({ brand, model, diameter, width, pcd, offset, centreBore, finish, mrp, price, stock });
+        if (errors.length) throw new Error(JSON.stringify(errors));
+        alloys.push(record);
+      }
+    }
+  }
+}
+fs.writeFileSync(new URL('../data/sample-alloys.csv', import.meta.url), toCsv(alloys, KINDS.alloy));
+console.log(`Wrote ${alloys.length} sample alloy wheels`);
+
+// ---- Services ---------------------------------------------------------------------
+
+// category, name, description, price, from?, unit, minutes
+const SERVICES = [
+  ['Tyre fitting', 'Tyre fitting', 'Remove the old tyre, fit and inflate the new one. Includes a new tubeless valve.', 150, false, 'per tyre', 15],
+  ['Tyre fitting', 'Low-profile and run-flat fitting', 'Fitting for 18 inch and larger, low-profile or run-flat tyres on a touchless machine.', 300, false, 'per tyre', 25],
+  ['Tyre fitting', 'Tyre rotation', 'Swap tyre positions to even out wear. Recommended every 8,000 to 10,000 km.', 300, false, 'per vehicle', 25],
+  ['Puncture repair', 'Tubeless puncture repair', 'Plug repair for a puncture in the tread area.', 150, false, 'per puncture', 15],
+  ['Puncture repair', 'Mushroom patch repair', 'Tyre removed, inspected inside and sealed with a mushroom patch. The longer-lasting repair.', 350, false, 'per puncture', 30],
+  ['Wheel alignment', '3D wheel alignment', 'Computerised four-wheel alignment with a before and after printout. Hatchbacks and sedans.', 600, false, 'per vehicle', 30],
+  ['Wheel alignment', '3D wheel alignment for SUVs', 'Computerised four-wheel alignment with a before and after printout. SUVs and 4x4s.', 800, false, 'per vehicle', 40],
+  ['Wheel balancing', 'Wheel balancing', 'Dynamic balancing with clip-on weights to stop steering vibration.', 100, false, 'per wheel', 10],
+  ['Wheel balancing', 'Alloy wheel balancing', 'Dynamic balancing with stick-on weights hidden behind the spokes.', 150, false, 'per wheel', 12],
+  ['Nitrogen', 'Nitrogen fill', 'Purge and fill with nitrogen for steadier tyre pressure.', 30, false, 'per tyre', 5],
+  ['Nitrogen', 'Nitrogen top-up', 'Top-up for tyres already filled with nitrogen.', 0, false, 'per vehicle', 5],
+  ['Alloy wheels', 'Alloy wheel fitting', 'Fit your new alloys, including tyre transfer and balancing.', 350, false, 'per wheel', 25],
+  ['Alloy wheels', 'Alloy wheel straightening', 'Repair for a bent or buckled alloy on a hydraulic straightening machine.', 1200, true, 'per wheel', 90],
+  ['Alloy wheels', 'Alloy wheel refurbishment', 'Kerb damage repaired and the wheel repainted or diamond cut.', 2500, true, 'per wheel', null],
+  ['Checks', 'Tyre health check', 'Tread depth, pressure, age and damage check for all five tyres.', 0, false, 'per vehicle', 10],
+  ['Checks', 'TPMS sensor service', 'Sensor check, new valve kit and reset of the tyre pressure warning.', 250, true, 'per wheel', 15],
+];
+const services = SERVICES.map(([category, name, description, price, priceFrom, unit, duration]) => {
+  const { record, errors } = normalizeService({ category, name, description, price, priceFrom, unit, duration });
+  if (errors.length) throw new Error(JSON.stringify(errors));
+  return record;
+});
+fs.writeFileSync(new URL('../data/sample-services.csv', import.meta.url), toCsv(services, KINDS.service));
+console.log(`Wrote ${services.length} sample services`);

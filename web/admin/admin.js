@@ -1,11 +1,124 @@
-// Inventory admin: sign in, browse, add / edit / delete tyres, and upload a file with a preview.
+// Inventory admin: sign in, then browse, add / edit / delete and upload tyres, alloy wheels and services.
 
-import { emptyQuery, formatService, formatSize, search } from '../shared/search.js';
+import { emptyQuery, formatService, formatSize, formatWheelSize, search } from '../shared/search.js';
 
 const PAGE_SIZE = 50;
 const $ = (id) => document.getElementById(id);
 
-const state = { items: [], display: { currency: 'INR', locale: 'en-IN' }, updatedAt: null, page: 1, editing: null, preview: null };
+const state = { kind: 'tyres', items: [], display: { currency: 'INR', locale: 'en-IN' }, updatedAt: null, page: 1, editing: null, preview: null };
+
+const money = (n) => new Intl.NumberFormat(state.display.locale, { style: 'currency', currency: state.display.currency, maximumFractionDigits: 2 }).format(n);
+const when = (iso) => (iso ? new Date(iso).toLocaleString(state.display.locale, { dateStyle: 'medium', timeStyle: 'short' }) : '');
+
+// ---- What differs between the three catalogues --------------------------------
+// columns: [heading, value(record), cell class]. fields: the add / edit form, in order.
+
+const text = (name, label, extra = {}) => ({ name, label, ...extra });
+const check = (name, label, fallback = false) => ({ name, label, check: true, fallback });
+const COMMERCIAL = [
+  text('mrp', 'MRP', { inputmode: 'decimal', placeholder: 'Same as price' }),
+  text('price', 'Selling price', { inputmode: 'decimal', required: true }),
+  text('stock', 'Stock', { inputmode: 'numeric', placeholder: '0' }),
+];
+const VISIBILITY = [
+  check('active', 'Shown to customers', true),
+  text('notes', 'Internal notes (never shown to customers)', { wide: true, maxlength: 500 }),
+];
+const SKU = text('sku', 'SKU', { wide: true, maxlength: 64, placeholder: 'Leave blank to generate' });
+const STOCK_COLUMNS = [
+  ['MRP', (r) => money(r.mrp), 'num'],
+  ['Price', (r) => money(r.price), 'num'],
+  ['Stock', (r) => r.stock, 'num'],
+];
+
+const KINDS = {
+  tyres: {
+    label: 'Tyres',
+    noun: 'tyre',
+    schema: 'tyre',
+    hasStock: true,
+    title: (r) => `${r.brand} ${r.model}`,
+    describe: (r) => `${r.brand} ${r.model} ${formatSize(r)}`,
+    filterHint: 'Filter by SKU, brand, model or size',
+    columns: [
+      ['SKU', (r) => r.sku, 'sku'], ['Brand', (r) => r.brand], ['Model', (r) => r.model],
+      ['Size', (r) => `${formatSize(r)} ${formatService(r)}`], ['Type', (r) => r.type], ['Vehicle', (r) => r.vehicleType], ...STOCK_COLUMNS,
+    ],
+    fields: [
+      SKU,
+      text('brand', 'Brand', { required: true, maxlength: 60, suggest: true }),
+      text('model', 'Model', { required: true, maxlength: 80 }),
+      text('width', 'Width (mm)', { inputmode: 'numeric', required: true, placeholder: '205' }),
+      text('aspect', 'Profile', { inputmode: 'numeric', placeholder: '55' }),
+      text('rim', 'Rim (inches)', { inputmode: 'decimal', required: true, placeholder: '16' }),
+      text('loadIndex', 'Load index', { placeholder: '91' }),
+      text('speedRating', 'Speed rating', { placeholder: 'V', maxlength: 4 }),
+      text('type', 'Tyre type', { maxlength: 40, placeholder: 'Touring', suggest: true }),
+      text('vehicleType', 'Vehicle', { maxlength: 40, placeholder: 'Sedan', suggest: true }),
+      ...COMMERCIAL,
+      check('runFlat', 'Run-flat'),
+      ...VISIBILITY,
+    ],
+    sizeField: 'width',
+    importHelp: 'CSV or Excel (.xlsx). Needs columns for brand, model, price and size: one "Size" column such as 205/55 R16 91V, or separate width / profile / rim.',
+  },
+  alloys: {
+    label: 'Alloy wheels',
+    noun: 'alloy wheel',
+    schema: 'alloy',
+    hasStock: true,
+    title: (r) => `${r.brand} ${r.model}`,
+    describe: (r) => `${r.brand} ${r.model} ${formatWheelSize(r)}`,
+    filterHint: 'Filter by SKU, brand, design, size or bolt pattern',
+    columns: [
+      ['SKU', (r) => r.sku, 'sku'], ['Brand', (r) => r.brand], ['Design', (r) => r.model], ['Size', formatWheelSize],
+      ['PCD', (r) => r.pcd], ['Offset', (r) => (r.offset != null ? `ET${r.offset}` : '')], ['Finish', (r) => r.finish], ...STOCK_COLUMNS,
+    ],
+    fields: [
+      SKU,
+      text('brand', 'Brand', { required: true, maxlength: 60, suggest: true }),
+      text('model', 'Design', { required: true, maxlength: 80 }),
+      text('diameter', 'Wheel size (inches)', { inputmode: 'decimal', required: true, placeholder: '17' }),
+      text('width', 'Wheel width (J)', { inputmode: 'decimal', placeholder: '7.5' }),
+      text('pcd', 'Bolt pattern (PCD)', { placeholder: '5x114.3', suggest: true }),
+      text('offset', 'Offset (ET, mm)', { inputmode: 'numeric', placeholder: '40' }),
+      text('centreBore', 'Centre bore (mm)', { inputmode: 'decimal', placeholder: '73.1' }),
+      text('finish', 'Finish', { maxlength: 40, placeholder: 'Gloss Black', suggest: true }),
+      ...COMMERCIAL,
+      ...VISIBILITY,
+    ],
+    sizeField: 'diameter',
+    importHelp: 'CSV or Excel (.xlsx). Needs columns for brand, design (or model), price and size: one "Size" column such as 17x7.5, or a diameter column. Bolt pattern (PCD), offset, centre bore and finish are optional.',
+  },
+  services: {
+    label: 'Services',
+    noun: 'service',
+    schema: 'service',
+    hasStock: false,
+    title: (r) => r.name,
+    describe: (r) => r.name,
+    filterHint: 'Filter by name, service type or description',
+    columns: [
+      ['Service type', (r) => r.category], ['Name', (r) => r.name], ['Description', (r) => r.description, 'wrap'],
+      ['Price', (r) => (r.price === 0 ? 'Free' : `${r.priceFrom ? 'From ' : ''}${money(r.price)}`), 'num'],
+      ['Unit', (r) => r.unit], ['Minutes', (r) => r.duration, 'num'],
+    ],
+    fields: [
+      SKU,
+      text('category', 'Service type', { required: true, maxlength: 40, placeholder: 'Wheel alignment', suggest: true }),
+      text('name', 'Name', { required: true, maxlength: 80 }),
+      text('description', 'Description shown to customers', { wide: true, maxlength: 300 }),
+      text('price', 'Price (0 shows as "Free")', { inputmode: 'decimal', required: true }),
+      text('unit', 'Charged', { maxlength: 30, placeholder: 'per tyre', suggest: true }),
+      text('duration', 'Time taken (minutes)', { inputmode: 'numeric', placeholder: '30' }),
+      check('priceFrom', 'Show as a "From" price'),
+      ...VISIBILITY,
+    ],
+    importHelp: 'CSV or Excel (.xlsx). Needs columns for service type (category), name and price. Description, unit (e.g. per tyre), minutes and a yes / no "from" column are optional.',
+  },
+};
+
+const kind = () => KINDS[state.kind];
 
 // ---- API -------------------------------------------------------------------
 
@@ -48,9 +161,6 @@ function h(tag, props = {}, ...children) {
   return node;
 }
 
-const money = (n) => new Intl.NumberFormat(state.display.locale, { style: 'currency', currency: state.display.currency, maximumFractionDigits: 2 }).format(n);
-const when = (iso) => (iso ? new Date(iso).toLocaleString(state.display.locale, { dateStyle: 'medium', timeStyle: 'short' }) : '');
-
 let toastTimer;
 function toast(message, bad = false) {
   const node = $('toast');
@@ -84,94 +194,133 @@ async function showApp(session) {
 }
 
 async function loadInventory() {
-  const data = await api('/tyres');
+  const data = await api(`/${state.kind}`);
   state.items = data.items;
   state.updatedAt = data.updatedAt;
+  renderChrome();
   renderTable();
 }
 
+async function switchKind(next) {
+  if (next === state.kind) return;
+  state.kind = next;
+  state.items = [];
+  state.page = 1;
+  $('filter').value = '';
+  $('only-inactive').checked = false;
+  $('only-out').checked = false;
+  renderChrome();
+  renderTable();
+  await loadInventory().catch((err) => toast(err.message, true));
+}
+
+/** Everything on the page that names the current catalogue. */
+function renderChrome() {
+  const k = kind();
+  $('kind-tabs').replaceChildren(...Object.entries(KINDS).map(([id, def]) =>
+    h('button', { type: 'button', class: 'tab', role: 'tab', 'aria-selected': String(id === state.kind), onclick: () => switchKind(id) }, def.label)));
+  $('head').replaceChildren(
+    ...k.columns.map(([heading, , cls]) => h('th', { class: cls === 'num' ? 'num' : null }, heading)),
+    h('th', {}, 'Shown'), h('th', {}, 'Last changed'), h('th', {}));
+  $('filter').placeholder = k.filterHint;
+  $('only-out-label').hidden = !k.hasStock;
+  $('add').textContent = `Add ${k.noun}`;
+  $('export').href = `/api/admin/${state.kind}/export.csv`;
+  $('template').href = `/api/admin/${state.kind}/template.csv`;
+  $('import-title').textContent = `Upload ${k.label.toLowerCase()}`;
+  $('import-help').textContent = k.importHelp;
+  $('mode-legend').textContent = `What should happen to ${k.noun}s that are not in the file?`;
+}
+
 function filteredItems() {
-  let items = search(state.items, { ...emptyQuery(), q: $('filter').value, sort: 'brand' }).items;
-  if ($('only-inactive').checked) items = items.filter((t) => !t.active);
-  if ($('only-out').checked) items = items.filter((t) => t.stock === 0);
+  const k = kind();
+  let items = search(state.items, { ...emptyQuery(k.schema), q: $('filter').value, sort: k.schema === 'service' ? 'category' : 'brand' }, k.schema).items;
+  if ($('only-inactive').checked) items = items.filter((r) => !r.active);
+  if (k.hasStock && $('only-out').checked) items = items.filter((r) => r.stock === 0);
   return items;
 }
 
 function renderTable() {
+  const k = kind();
   const all = state.items;
+  const hidden = all.filter((r) => !r.active).length;
   $('summary').textContent = all.length
-    ? `${all.length} tyres. ${all.filter((t) => !t.active).length} hidden from customers, ${all.filter((t) => t.stock === 0).length} out of stock. Last change ${when(state.updatedAt)}.`
-    : 'The inventory is empty.';
+    ? `${all.length} ${k.noun}s. ${hidden} hidden from customers${k.hasStock ? `, ${all.filter((r) => r.stock === 0).length} out of stock` : ''}. Last change ${when(state.updatedAt)}.`
+    : `No ${k.noun}s yet.`;
 
   const items = filteredItems();
   const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   state.page = Math.min(state.page, pages);
   const slice = items.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
 
-  $('rows').replaceChildren(...slice.map((t) =>
-    h('tr', { class: `clickable${t.active ? '' : ' inactive'}`, onclick: () => openEdit(t) },
-      h('td', { class: 'sku' }, t.sku),
-      h('td', {}, t.brand),
-      h('td', {}, t.model),
-      h('td', {}, `${formatSize(t)} ${formatService(t)}`),
-      h('td', {}, t.type ?? ''),
-      h('td', {}, t.vehicleType ?? ''),
-      h('td', { class: 'num' }, money(t.mrp)),
-      h('td', { class: 'num' }, money(t.price)),
-      h('td', { class: `num${t.stock === 0 ? ' zero' : ''}` }, t.stock),
-      h('td', {}, t.active ? 'Yes' : 'Hidden'),
-      h('td', { class: 'muted' }, [when(t.updatedAt), t.updatedBy].filter(Boolean).join(' by ')),
-      h('td', {}, h('button', { class: 'button', type: 'button', 'aria-label': `Edit ${t.sku}` }, 'Edit')))));
+  $('rows').replaceChildren(...slice.map((r) =>
+    h('tr', { class: `clickable${r.active ? '' : ' inactive'}`, onclick: () => openEdit(r) },
+      ...k.columns.map(([heading, value, cls]) => h('td', { class: [cls, heading === 'Stock' && r.stock === 0 ? 'zero' : ''].filter(Boolean).join(' ') || null }, value(r) ?? '')),
+      h('td', {}, r.active ? 'Yes' : 'Hidden'),
+      h('td', { class: 'muted' }, [when(r.updatedAt), r.updatedBy].filter(Boolean).join(' by ')),
+      h('td', {}, h('button', { class: 'button', type: 'button', 'aria-label': `Edit ${r.sku}` }, 'Edit')))));
 
   $('no-rows').hidden = items.length > 0;
   $('table').hidden = items.length === 0;
-  $('page-info').textContent = `Page ${state.page} of ${pages} (${items.length} tyres)`;
+  $('page-info').textContent = `Page ${state.page} of ${pages} (${items.length} ${k.noun}s)`;
   $('prev').disabled = state.page <= 1;
   $('next').disabled = state.page >= pages;
-
-  const fill = (id, field) => $(id).replaceChildren(...[...new Set(all.map((t) => t[field]).filter(Boolean))].sort().map((value) => h('option', { value })));
-  fill('brands', 'brand');
-  fill('types', 'type');
-  fill('vehicles', 'vehicleType');
 }
 
 // ---- Add / edit ------------------------------------------------------------
 
 const editForm = $('edit-form');
-const TEXT_FIELDS = ['sku', 'brand', 'model', 'width', 'aspect', 'rim', 'loadIndex', 'speedRating', 'type', 'vehicleType', 'mrp', 'price', 'stock', 'notes'];
+
+function buildForm(record) {
+  const k = kind();
+  const lists = [];
+  $('edit-fields').replaceChildren(...k.fields.map((f) => {
+    if (f.check) {
+      return h('label', { class: 'check' }, h('input', { name: f.name, type: 'checkbox', checked: record?.[f.name] ?? f.fallback }), ` ${f.label}`);
+    }
+    const input = h('input', {
+      name: f.name, value: record?.[f.name] ?? '', inputmode: f.inputmode, placeholder: f.placeholder, maxlength: f.maxlength,
+      required: f.required, list: f.suggest ? `list-${f.name}` : null, readonly: f.name === 'sku' && Boolean(record),
+    });
+    if (f.suggest) {
+      const values = [...new Set(state.items.map((r) => r[f.name]).filter(Boolean))].sort();
+      lists.push(h('datalist', { id: `list-${f.name}` }, values.map((value) => h('option', { value }))));
+    }
+    return h('label', { class: f.wide ? 'span-2' : null }, `${f.label} `, input, h('small', { 'data-error': f.name }));
+  }));
+  $('datalists').replaceChildren(...lists);
+}
 
 function setFieldErrors(errors = []) {
+  const { sizeField } = kind();
   for (const small of editForm.querySelectorAll('[data-error]')) {
-    const error = errors.find((e) => e.field === small.dataset.error || (e.field === 'size' && small.dataset.error === 'width'));
+    const error = errors.find((e) => e.field === small.dataset.error || (e.field === 'size' && small.dataset.error === sizeField));
     small.textContent = error?.message ?? '';
     small.closest('label').classList.toggle('invalid', Boolean(error));
   }
 }
 
-function openEdit(tyre) {
-  state.editing = tyre;
-  $('edit-title').textContent = tyre ? `Edit ${tyre.brand} ${tyre.model}` : 'Add tyre';
-  for (const name of TEXT_FIELDS) editForm.elements[name].value = tyre?.[name] ?? '';
-  editForm.elements.sku.readOnly = Boolean(tyre);
-  editForm.elements.runFlat.checked = tyre?.runFlat ?? false;
-  editForm.elements.active.checked = tyre?.active ?? true;
-  $('delete').hidden = !tyre;
-  setFieldErrors();
+function openEdit(record) {
+  const k = kind();
+  state.editing = record;
+  $('edit-title').textContent = record ? `Edit ${k.title(record)}` : `Add ${k.noun}`;
+  buildForm(record);
+  $('delete').hidden = !record;
+  $('delete').textContent = `Delete ${k.noun}`;
   showError($('edit-error'), null);
   $('edit-dialog').showModal();
 }
 
 editForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const body = Object.fromEntries(TEXT_FIELDS.map((name) => [name, editForm.elements[name].value]));
-  body.runFlat = editForm.elements.runFlat.checked;
-  body.active = editForm.elements.active.checked;
+  const k = kind();
+  const body = Object.fromEntries(k.fields.map((f) => [f.name, f.check ? editForm.elements[f.name].checked : editForm.elements[f.name].value]));
   try {
     const saved = state.editing
-      ? await api(`/tyres/${encodeURIComponent(state.editing.sku)}`, { method: 'PUT', json: body })
-      : await api('/tyres', { method: 'POST', json: body });
+      ? await api(`/${state.kind}/${encodeURIComponent(state.editing.sku)}`, { method: 'PUT', json: body })
+      : await api(`/${state.kind}`, { method: 'POST', json: body });
     $('edit-dialog').close();
-    toast(`Saved ${saved.brand} ${saved.model} (${saved.sku})`);
+    toast(`Saved ${k.title(saved)} (${saved.sku})`);
     await loadInventory();
   } catch (err) {
     setFieldErrors(err.code === 'validation_failed' ? err.details : []);
@@ -180,12 +329,12 @@ editForm.addEventListener('submit', async (event) => {
 });
 
 $('delete').addEventListener('click', async () => {
-  const t = state.editing;
-  if (!t || !confirm(`Delete ${t.brand} ${t.model} ${formatSize(t)} (${t.sku})? This cannot be undone from here.`)) return;
+  const r = state.editing;
+  if (!r || !confirm(`Delete ${kind().describe(r)} (${r.sku})? This cannot be undone from here.`)) return;
   try {
-    await api(`/tyres/${encodeURIComponent(t.sku)}`, { method: 'DELETE' });
+    await api(`/${state.kind}/${encodeURIComponent(r.sku)}`, { method: 'DELETE' });
     $('edit-dialog').close();
-    toast(`Deleted ${t.sku}`);
+    toast(`Deleted ${r.sku}`);
     await loadInventory();
   } catch (err) {
     showError($('edit-error'), err.message);
@@ -202,11 +351,6 @@ function resetPreview() {
   $('import-result').hidden = true;
   $('import-apply').disabled = true;
   showError($('import-error'), null);
-}
-
-function importUrl(extra) {
-  const mode = importForm.elements.mode.value;
-  return `/import?${new URLSearchParams({ mode, ...extra })}`;
 }
 
 function renderImport({ summary, errors }) {
@@ -226,17 +370,18 @@ function renderImport({ summary, errors }) {
   const needsConfirm = errors.length === 0 && summary.removed > 0;
   confirmBox.hidden = !needsConfirm;
   confirmBox.querySelector('input').checked = false;
-  confirmBox.querySelector('span').textContent = `I understand that ${summary.removed} tyre(s) not in this file will be removed.`;
+  confirmBox.querySelector('span').textContent = `I understand that ${summary.removed} ${kind().noun}(s) not in this file will be removed.`;
   $('import-result').hidden = false;
   $('import-apply').disabled = errors.length > 0 || needsConfirm || summary.added + summary.updated + summary.removed === 0;
   if (errors.length) showError($('import-error'), 'Fix the problems in the file and upload it again. Nothing has been changed.');
-  else if ($('import-apply').disabled && !needsConfirm) showError($('import-error'), 'This file matches the current inventory. There is nothing to apply.');
+  else if ($('import-apply').disabled && !needsConfirm) showError($('import-error'), 'This file matches what is already there. There is nothing to apply.');
 }
 
 async function sendImport(extra) {
   const file = $('import-file').files[0];
   if (!file) throw new ApiError(0, { error: { message: 'Choose a file first.' } });
-  return api(importUrl(extra), { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } });
+  const query = new URLSearchParams({ mode: importForm.elements.mode.value, ...extra });
+  return api(`/${state.kind}/import?${query}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } });
 }
 
 importForm.addEventListener('submit', async (event) => {

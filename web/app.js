@@ -1,8 +1,8 @@
-// Customer tyre finder. Downloads the public catalogue once and searches it locally,
-// so every tap responds instantly and the kiosk keeps working through network drops.
+// Customer finder for tyres, alloy wheels and services. Downloads the public catalogue once and
+// searches it locally, so every tap responds instantly and the kiosk keeps working through network drops.
 
 import {
-  DEFAULT_SORT, FACETS, SORTS, discountPercent, emptyQuery, formatService, formatSize, isEmptyQuery, search, suggest,
+  SCHEMAS, discountPercent, emptyQuery, formatService, formatSize, formatWheelSize, isEmptyQuery, search, suggest,
 } from './shared/search.js';
 
 const params = new URLSearchParams(location.search);
@@ -10,34 +10,92 @@ const KIOSK = params.has('kiosk') && params.get('kiosk') !== '0';
 const IDLE_MS = Math.min(Math.max(Number(params.get('idle')) || 90, 10), 3600) * 1000;
 const REFRESH_MS = 2 * 60_000;
 const PAGE_SIZE = 24;
-const CACHE_KEY = 'tyreguru.catalogue.v1';
+const CACHE_KEY = 'tyreguru.catalogue.v2';
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  q: $('q'), qClear: $('q-clear'), suggestions: $('suggestions'), form: $('search-form'), home: $('home'),
+  q: $('q'), qClear: $('q-clear'), suggestions: $('suggestions'), form: $('search-form'), home: $('home'), tabs: $('tabs'),
   filters: $('filters'), filtersOpen: $('filters-open'), filtersClose: $('filters-close'), filtersApply: $('filters-apply'),
   filtersBadge: $('filters-badge'), facets: $('facets'), count: $('count'), sort: $('sort'), chips: $('chips'),
-  grid: $('grid'), empty: $('empty'), emptyClear: $('empty-clear'), more: $('more'), notice: $('notice'),
-  priceNote: $('price-note'), updated: $('updated'), detail: $('detail'),
+  grid: $('grid'), empty: $('empty'), emptyTitle: $('empty-title'), emptyClear: $('empty-clear'), more: $('more'), notice: $('notice'),
+  priceNote: $('price-note'), updated: $('updated'), detail: $('detail'), topbar: document.querySelector('.topbar'),
 };
 
+// ---- The three catalogues ----------------------------------------------------
+
+const SIZE_HINT = ['Read it off your tyre sidewall: ', ['205'], ' / ', ['55'], ' R', ['16'], ' is width / profile / rim.'];
+const PCD_HINT = ['Number of bolts x the circle they sit on, e.g. ', ['5x114.3'], '. Not sure? Our staff can check your car.'];
+
+const VIEWS = {
+  tyre: {
+    label: 'Tyres',
+    noun: 'tyre',
+    source: 'items',
+    placeholder: 'Search brand, model or size, e.g. 205/55 R16',
+    priceBuckets: true,
+    groups: [
+      { id: 'size', title: 'Tyre size', open: true, facets: ['width', 'aspect', 'rim'], hint: SIZE_HINT, subLabels: { width: 'Width (mm)', aspect: 'Profile', rim: 'Rim (inches)' } },
+      { id: 'brand', title: 'Brand', open: true, facets: ['brand'] },
+      { id: 'type', title: 'Tyre type', open: true, facets: ['type'] },
+      { id: 'vehicleType', title: 'Vehicle', open: true, facets: ['vehicleType'] },
+      { id: 'price', title: 'Price per tyre', open: true },
+      { id: 'more', title: 'More options', open: true },
+      { id: 'speedRating', title: 'Speed rating', open: false, facets: ['speedRating'] },
+    ],
+    card: tyreCard,
+    open: openTyre,
+  },
+  alloy: {
+    label: 'Alloy wheels',
+    noun: 'alloy wheel',
+    source: 'alloys',
+    placeholder: 'Search brand, design or size, e.g. 17 inch 5x114.3',
+    priceBuckets: true,
+    groups: [
+      { id: 'diameter', title: 'Wheel size', open: true, facets: ['diameter'] },
+      { id: 'pcd', title: 'Bolt pattern (PCD)', open: true, facets: ['pcd'], hint: PCD_HINT },
+      { id: 'brand', title: 'Brand', open: true, facets: ['brand'] },
+      { id: 'finish', title: 'Finish', open: true, facets: ['finish'] },
+      { id: 'price', title: 'Price per wheel', open: true },
+      { id: 'more', title: 'More options', open: true },
+      { id: 'width', title: 'Wheel width', open: false, facets: ['width'] },
+    ],
+    card: alloyCard,
+    open: openAlloy,
+  },
+  service: {
+    label: 'Services',
+    noun: 'service',
+    source: 'services',
+    placeholder: 'Search services, e.g. alignment or puncture',
+    priceBuckets: false,
+    groups: [{ id: 'category', title: 'Service type', open: true, facets: ['category'] }],
+    card: serviceCard,
+  },
+};
+
+const freshTab = (kind) => ({ query: emptyQuery(kind), priceBucket: null, buckets: [], shown: PAGE_SIZE });
+
 const state = {
-  items: [],
+  catalogue: { items: [], alloys: [], services: [] },
   display: { currency: 'INR', locale: 'en-IN', priceNote: '', showroom: '' },
-  version: null,
   updatedAt: null,
   app: null,
   etag: null,
   loaded: false,
   offline: false,
   reloadPending: false,
-  query: emptyQuery(),
-  priceBucket: null, // index into state.buckets
-  buckets: [],
-  shown: PAGE_SIZE,
+  view: 'tyre',
+  tabs: Object.fromEntries(Object.keys(VIEWS).map((kind) => [kind, freshTab(kind)])),
   suggestions: [],
   activeSuggestion: -1,
 };
+
+const view = () => VIEWS[state.view];
+const tab = () => state.tabs[state.view];
+const itemsOf = (kind) => state.catalogue[VIEWS[kind].source] ?? [];
+const facetOf = (key) => SCHEMAS[state.view].facets.find((f) => f.key === key);
+const showValue = (facet, value) => facet.format?.(value) ?? String(value);
 
 // ---- Small DOM helpers (textContent only, never innerHTML with data) ------
 
@@ -77,18 +135,25 @@ function money(amount) {
   moneyFormat ??= new Intl.NumberFormat(state.display.locale, { style: 'currency', currency: state.display.currency, maximumFractionDigits: 0 });
   return moneyFormat.format(amount);
 }
-const plural = (n, word) => `${n.toLocaleString(state.display.locale)} ${word}${n === 1 ? '' : 's'}`;
+const number = (n) => n.toLocaleString(state.display.locale);
+const plural = (n, word) => `${number(n)} ${word}${n === 1 ? '' : 's'}`;
 
 // ---- Catalogue loading -----------------------------------------------------
 
 function adoptCatalogue(data, etag) {
   const appChanged = state.app && data.app && data.app !== state.app;
   Object.assign(state, {
-    items: data.items, display: data.display, version: data.version, updatedAt: data.updatedAt, app: state.app ?? data.app, etag, loaded: true,
+    catalogue: { items: data.items ?? [], alloys: data.alloys ?? [], services: data.services ?? [] },
+    display: data.display, updatedAt: data.updatedAt, app: state.app ?? data.app, etag, loaded: true,
   });
   moneyFormat = null;
-  state.buckets = priceBuckets(data.items);
-  if (state.priceBucket != null && !state.buckets[state.priceBucket]) state.priceBucket = null;
+  for (const kind of Object.keys(VIEWS)) {
+    const t = state.tabs[kind];
+    t.buckets = VIEWS[kind].priceBuckets ? priceBuckets(itemsOf(kind)) : [];
+    if (t.priceBucket != null && !t.buckets[t.priceBucket]) t.priceBucket = null;
+  }
+  // A catalogue that has been emptied (say, all alloys removed) loses its tab.
+  if (state.view !== 'tyre' && !itemsOf(state.view).length) state.view = 'tyre';
   if (appChanged) state.reloadPending = true;
 }
 
@@ -131,7 +196,7 @@ function niceRound(value) {
   return Math.round(value / step) * step;
 }
 
-/** Splits the catalogue's price spread into up to four touch-friendly ranges. */
+/** Splits a catalogue's price spread into up to four touch-friendly ranges. */
 function priceBuckets(items) {
   if (items.length < 8) return [];
   const prices = items.map((t) => t.price).sort((a, b) => a - b);
@@ -148,69 +213,99 @@ function priceBuckets(items) {
 }
 
 function effectiveQuery() {
-  const bucket = state.buckets[state.priceBucket];
-  return { ...state.query, priceMin: bucket?.min ?? null, priceMax: bucket?.max ?? null };
+  const t = tab();
+  const bucket = t.buckets[t.priceBucket];
+  return { ...t.query, priceMin: bucket?.min ?? null, priceMax: bucket?.max ?? null };
 }
 
 // ---- State changes ---------------------------------------------------------
 
 function update(change) {
   change?.();
-  state.shown = PAGE_SIZE;
+  tab().shown = PAGE_SIZE;
   render();
 }
 
 function toggleFilter(key, value) {
   update(() => {
-    const current = state.query.filters[key] ?? [];
+    const { query } = tab();
+    const current = query.filters[key] ?? [];
     const exists = current.some((v) => String(v) === String(value));
-    state.query.filters = { ...state.query.filters, [key]: exists ? current.filter((v) => String(v) !== String(value)) : [...current, value] };
+    query.filters = { ...query.filters, [key]: exists ? current.filter((v) => String(v) !== String(value)) : [...current, value] };
   });
 }
 
-function reset() {
-  state.query = emptyQuery();
-  state.priceBucket = null;
-  el.q.value = '';
+function closeOverlays() {
   closeSuggestions();
   if (el.detail.open) el.detail.close();
   setFiltersOpen(false);
-  update();
+}
+
+/** Clears the current catalogue's search, or everything (and back to tyres) with all=true. */
+function reset({ all = false } = {}) {
+  for (const kind of all ? Object.keys(VIEWS) : [state.view]) {
+    state.tabs[kind] = { ...freshTab(kind), buckets: state.tabs[kind].buckets };
+  }
+  if (all) state.view = 'tyre';
+  el.q.value = '';
+  closeOverlays();
+  render();
   window.scrollTo({ top: 0 });
   el.facets.scrollTop = 0;
 }
 
-function isPristine() {
-  return isEmptyQuery(state.query) && state.priceBucket == null && state.query.sort === DEFAULT_SORT && !el.detail.open && window.scrollY < 40;
+function switchView(kind) {
+  if (kind === state.view) return;
+  state.view = kind;
+  el.q.value = tab().query.q;
+  closeOverlays();
+  render();
+  window.scrollTo({ top: 0 });
+  el.facets.scrollTop = 0;
 }
 
-// ---- Rendering -------------------------------------------------------------
+const tabPristine = (kind) => {
+  const t = state.tabs[kind];
+  return isEmptyQuery(t.query) && t.priceBucket == null && t.query.sort === SCHEMAS[kind].defaultSort;
+};
 
-const FACET_GROUPS = [
-  { id: 'size', title: 'Tyre size', open: true, facets: ['width', 'aspect', 'rim'], hint: true },
-  { id: 'brand', title: 'Brand', open: true, facets: ['brand'] },
-  { id: 'type', title: 'Tyre type', open: true, facets: ['type'] },
-  { id: 'vehicleType', title: 'Vehicle', open: true, facets: ['vehicleType'] },
-  { id: 'price', title: 'Price per tyre', open: true },
-  { id: 'more', title: 'More options', open: true },
-  { id: 'speedRating', title: 'Speed rating', open: false, facets: ['speedRating'] },
-];
-const FACET_BY_KEY = Object.fromEntries(FACETS.map((f) => [f.key, f]));
-const SUB_LABELS = { width: 'Width (mm)', aspect: 'Profile', rim: 'Rim (inches)' };
-const groupNodes = new Map();
+function isPristine() {
+  return state.view === 'tyre' && Object.keys(VIEWS).every(tabPristine) && !el.detail.open && window.scrollY < 40;
+}
+
+// ---- Rendering: tabs and filters -------------------------------------------
+
+function renderTabs() {
+  const kinds = Object.keys(VIEWS).filter((kind) => kind === 'tyre' || itemsOf(kind).length);
+  // With only tyres on offer there is nothing to switch between.
+  el.tabs.replaceChildren(...(kinds.length < 2 ? [] : kinds.map((kind) =>
+    h('button', { type: 'button', class: 'tab', role: 'tab', 'aria-selected': String(kind === state.view), onclick: () => switchView(kind) },
+      VIEWS[kind].label, h('small', {}, number(itemsOf(kind).length))))));
+}
+
+let groupNodes = new Map();
+let groupsFor = null;
 
 function option(label, count, pressed, onclick, { unavailable = false, name = label } = {}) {
   return h('button', {
     type: 'button', class: `option${unavailable ? ' unavailable' : ''}`, 'aria-pressed': String(pressed),
-    'aria-label': `${name}, ${plural(count, 'tyre')}`, onclick,
-  }, label, h('small', {}, count.toLocaleString(state.display.locale)));
+    'aria-label': `${name}, ${plural(count, view().noun)}`, onclick,
+  }, label, h('small', {}, number(count)));
 }
 
 function renderFacets(result) {
+  const t = tab();
+  const items = itemsOf(state.view);
+  if (groupsFor !== state.view) {
+    // Each catalogue has its own filter groups; keep their open/closed state only within a catalogue.
+    groupNodes = new Map();
+    groupsFor = state.view;
+    el.facets.replaceChildren();
+  }
   // Bucket counts need the results as they would be without the price filter.
-  const withoutPrice = state.buckets.length ? search(state.items, { ...state.query, priceMin: null, priceMax: null }).items : [];
+  const withoutPrice = t.buckets.length ? search(items, { ...t.query, priceMin: null, priceMax: null }, state.view).items : [];
 
-  for (const group of FACET_GROUPS) {
+  for (const group of view().groups) {
     let node = groupNodes.get(group.id);
     if (!node) {
       node = { details: h('details', { class: 'facet', open: group.open }, h('summary', {}, group.title)), body: h('div', {}) };
@@ -219,122 +314,176 @@ function renderFacets(result) {
       el.facets.append(node.details);
     }
     const content = [];
+    let hasOptions = false;
 
     if (group.facets) {
-      if (group.hint) content.push(h('p', { class: 'facet-hint' }, 'Read it off your tyre sidewall: ', h('b', {}, '205'), ' / ', h('b', {}, '55'), ' R', h('b', {}, '16'), ' is width / profile / rim.'));
+      if (group.hint) content.push(h('p', { class: 'facet-hint' }, group.hint.map((part) => (Array.isArray(part) ? h('b', {}, part[0]) : part))));
       for (const key of group.facets) {
         const values = result.facets[key];
         if (!values.length) continue;
-        if (group.facets.length > 1) content.push(h('h3', { class: 'facet-sub' }, SUB_LABELS[key]));
-        content.push(h('div', { class: 'options', role: 'group', 'aria-label': FACET_BY_KEY[key].label },
-          values.map((v) => option(String(v.value), v.count, v.selected, () => toggleFilter(key, v.value), {
-            unavailable: v.count === 0, name: `${FACET_BY_KEY[key].label} ${v.value}`,
+        const facet = facetOf(key);
+        hasOptions = true;
+        if (group.subLabels) content.push(h('h3', { class: 'facet-sub' }, group.subLabels[key]));
+        content.push(h('div', { class: 'options', role: 'group', 'aria-label': facet.label },
+          values.map((v) => option(showValue(facet, v.value), v.count, v.selected, () => toggleFilter(key, v.value), {
+            unavailable: v.count === 0, name: `${facet.label} ${v.value}`,
           }))));
       }
     } else if (group.id === 'price') {
-      const options = state.buckets.map((bucket, i) => {
-        const count = withoutPrice.filter((t) => (bucket.min == null || t.price >= bucket.min) && (bucket.max == null || t.price <= bucket.max)).length;
-        const selected = state.priceBucket === i;
+      const options = t.buckets.map((bucket, i) => {
+        const count = withoutPrice.filter((r) => (bucket.min == null || r.price >= bucket.min) && (bucket.max == null || r.price <= bucket.max)).length;
+        const selected = t.priceBucket === i;
         if (!count && !selected) return null;
-        return option(bucket.label, count, selected, () => update(() => (state.priceBucket = selected ? null : i)), { unavailable: !count });
+        return option(bucket.label, count, selected, () => update(() => (t.priceBucket = selected ? null : i)), { unavailable: !count });
       }).filter(Boolean);
-      if (options.length) content.push(h('div', { class: 'options', role: 'group', 'aria-label': 'Price per tyre' }, options));
+      hasOptions = options.length > 0;
+      if (hasOptions) content.push(h('div', { class: 'options', role: 'group', 'aria-label': group.title }, options));
     } else if (group.id === 'more') {
       const options = [];
-      if (result.inStockCount || state.query.inStock) {
-        options.push(option('In stock only', result.inStockCount, state.query.inStock, () => update(() => (state.query.inStock = !state.query.inStock))));
+      if (result.inStockCount || t.query.inStock) {
+        options.push(option('In stock only', result.inStockCount, t.query.inStock, () => update(() => (t.query.inStock = !t.query.inStock))));
       }
-      if (result.runFlatCount || state.query.runFlat) {
-        options.push(option('Run-flat only', result.runFlatCount, state.query.runFlat, () => update(() => (state.query.runFlat = !state.query.runFlat))));
+      if (result.runFlatCount || t.query.runFlat) {
+        options.push(option('Run-flat only', result.runFlatCount, t.query.runFlat, () => update(() => (t.query.runFlat = !t.query.runFlat))));
       }
-      if (options.length) content.push(h('div', { class: 'options' }, options));
+      hasOptions = options.length > 0;
+      if (hasOptions) content.push(h('div', { class: 'options' }, options));
     }
 
-    node.details.hidden = content.length === 0 || (group.hint && content.length === 1);
+    node.details.hidden = !hasOptions;
     node.body.replaceChildren(...content);
   }
 }
 
 function activeFilterChips() {
+  const t = tab();
   const chips = [];
-  const { filters } = state.query;
+  const { filters } = t.query;
   const chip = (label, kind, remove) =>
     h('button', { type: 'button', class: 'chip', 'aria-label': `Remove filter ${kind} ${label}`, onclick: () => update(remove) }, h('small', {}, kind), label, icon(CROSS));
 
-  // A complete single size reads better as one chip than as three.
+  // A complete single tyre size reads better as one chip than as three.
   const single = (key) => (filters[key]?.length === 1 ? filters[key][0] : null);
   const [w, a, r] = [single('width'), single('aspect'), single('rim')];
-  const combined = w != null && a != null && r != null;
-  if (combined) {
-    chips.push(chip(`${w}/${a} R${r}`, 'Size', () => (state.query.filters = { ...filters, width: [], aspect: [], rim: [] })));
-  }
-  for (const facet of FACETS) {
+  const combined = state.view === 'tyre' && w != null && a != null && r != null;
+  if (combined) chips.push(chip(`${w}/${a} R${r}`, 'Size', () => (t.query.filters = { ...filters, width: [], aspect: [], rim: [] })));
+
+  for (const facet of SCHEMAS[state.view].facets) {
     if (combined && ['width', 'aspect', 'rim'].includes(facet.key)) continue;
     for (const value of filters[facet.key] ?? []) {
-      chips.push(chip(String(value), facet.label, () => (state.query.filters = { ...filters, [facet.key]: filters[facet.key].filter((v) => v !== value) })));
+      chips.push(chip(showValue(facet, value), facet.label, () => (t.query.filters = { ...filters, [facet.key]: filters[facet.key].filter((v) => v !== value) })));
     }
   }
-  if (state.priceBucket != null) chips.push(chip(state.buckets[state.priceBucket].label, 'Price', () => (state.priceBucket = null)));
-  if (state.query.inStock) chips.push(chip('In stock', 'Only', () => (state.query.inStock = false)));
-  if (state.query.runFlat) chips.push(chip('Run-flat', 'Only', () => (state.query.runFlat = false)));
+  if (t.priceBucket != null) chips.push(chip(t.buckets[t.priceBucket].label, 'Price', () => (t.priceBucket = null)));
+  if (t.query.inStock) chips.push(chip('In stock', 'Only', () => (t.query.inStock = false)));
+  if (t.query.runFlat) chips.push(chip('Run-flat', 'Only', () => (t.query.runFlat = false)));
   return chips;
 }
 
-function stockLabel(tyre) {
-  return h('span', { class: `stock ${tyre.inStock ? 'in' : 'order'}` }, tyre.inStock ? 'In stock' : 'On order');
+// ---- Rendering: cards ------------------------------------------------------
+
+function stockLabel(item) {
+  return h('span', { class: `stock ${item.inStock ? 'in' : 'order'}` }, item.inStock ? 'In stock' : 'On order');
 }
 
-function tags(tyre) {
+function priceRow(item, per) {
+  const off = discountPercent(item);
+  return h('div', { class: 'card-price' },
+    h('span', { class: 'price' }, money(item.price)),
+    off > 0 && h('span', { class: 'mrp' }, money(item.mrp)),
+    off > 0 && h('span', { class: 'off' }, `${off}% off`),
+    h('span', { class: 'per' }, per));
+}
+
+function tyreTags(tyre) {
   return h('div', { class: 'tags' },
     tyre.type && h('span', { class: 'tag' }, tyre.type),
     tyre.vehicleType && h('span', { class: 'tag' }, tyre.vehicleType),
     tyre.runFlat && h('span', { class: 'tag runflat' }, 'Run-flat'));
 }
 
-function card(tyre) {
-  const off = discountPercent(tyre);
-  return h('button', { type: 'button', class: 'card', onclick: () => openDetail(tyre) },
+function tyreCard(tyre) {
+  return h('button', { type: 'button', class: 'card', onclick: () => openTyre(tyre) },
     h('div', { class: 'card-top' }, h('span', { class: 'card-brand' }, tyre.brand), stockLabel(tyre)),
     h('span', { class: 'card-model' }, tyre.model),
     h('span', { class: 'card-size' }, formatSize(tyre), h('span', {}, formatService(tyre))),
-    tags(tyre),
-    h('div', { class: 'card-price' },
-      h('span', { class: 'price' }, money(tyre.price)),
-      off > 0 && h('span', { class: 'mrp' }, money(tyre.mrp)),
-      off > 0 && h('span', { class: 'off' }, `${off}% off`),
-      h('span', { class: 'per' }, 'per tyre')));
+    tyreTags(tyre),
+    priceRow(tyre, 'per tyre'));
 }
 
+function alloyTags(alloy) {
+  return h('div', { class: 'tags' },
+    alloy.pcd && h('span', { class: 'tag' }, `PCD ${alloy.pcd}`),
+    alloy.finish && h('span', { class: 'tag' }, alloy.finish));
+}
+
+function alloyCard(alloy) {
+  return h('button', { type: 'button', class: 'card', onclick: () => openAlloy(alloy) },
+    h('div', { class: 'card-top' }, h('span', { class: 'card-brand' }, alloy.brand), stockLabel(alloy)),
+    h('span', { class: 'card-model' }, alloy.model),
+    h('span', { class: 'card-size' }, formatWheelSize(alloy)),
+    alloyTags(alloy),
+    priceRow(alloy, 'per wheel'));
+}
+
+function serviceCard(service) {
+  const free = service.price === 0;
+  return h('article', { class: 'card static' },
+    h('div', { class: 'card-top' },
+      h('span', { class: 'card-brand' }, service.category),
+      service.duration && h('span', { class: 'tag' }, `About ${service.duration} min`)),
+    h('h2', { class: 'card-model' }, service.name),
+    service.description && h('p', { class: 'card-text' }, service.description),
+    h('div', { class: 'card-price' },
+      service.priceFrom && !free && h('span', { class: 'price-from' }, 'From'),
+      h('span', { class: `price${free ? ' free' : ''}` }, free ? 'Free' : money(service.price)),
+      service.unit && h('span', { class: 'per' }, service.unit)));
+}
+
+// ---- Rendering: page -------------------------------------------------------
+
 function render() {
+  renderTabs();
+  el.q.placeholder = view().placeholder;
+  el.q.setAttribute('aria-label', `Search ${view().label.toLowerCase()}`);
   if (!state.loaded) {
-    el.count.textContent = state.offline ? 'Tyre prices are unavailable right now' : 'Loading tyres…';
+    el.count.textContent = state.offline ? 'Prices are unavailable right now' : 'Loading…';
     showNotice(state.offline ? 'We could not reach the price list. Please ask our staff, or try again shortly.' : null);
     return;
   }
-  const result = search(state.items, effectiveQuery());
+  const t = tab();
+  const { noun } = view();
+  const items = itemsOf(state.view);
+  const result = search(items, effectiveQuery(), state.view);
 
   renderFacets(result);
+  const sorts = SCHEMAS[state.view].sorts;
+  el.sort.replaceChildren(...Object.entries(sorts).map(([value, label]) => h('option', { value, selected: value === t.query.sort }, label)));
 
   const chips = activeFilterChips();
-  if (chips.length || state.query.q.trim()) chips.push(h('button', { type: 'button', class: 'chip clear', onclick: reset }, 'Clear all'));
+  if (chips.length || t.query.q.trim()) chips.push(h('button', { type: 'button', class: 'chip clear', onclick: () => reset() }, 'Clear all'));
   el.chips.replaceChildren(...chips);
   const filterCount = chips.length ? chips.length - 1 : 0;
   el.filtersBadge.hidden = filterCount === 0;
   el.filtersBadge.textContent = filterCount;
+  // A catalogue with nothing to filter by (few services, one category) needs no filter panel.
+  const hasFilters = [...groupNodes.values()].some((node) => !node.details.hidden);
+  document.body.classList.toggle('no-filters', !hasFilters);
 
-  el.count.textContent = state.items.length === 0 ? 'No tyres listed yet' : `${plural(result.total, 'tyre')}${isEmptyQuery(effectiveQuery()) ? '' : ' found'}`;
-  el.filtersApply.textContent = `Show ${plural(result.total, 'tyre')}`;
-  el.grid.replaceChildren(...result.items.slice(0, state.shown).map(card));
-  el.empty.hidden = result.total > 0 || state.items.length === 0;
-  el.more.hidden = result.total <= state.shown;
-  if (!el.more.hidden) el.more.textContent = `Show more tyres (${(result.total - state.shown).toLocaleString(state.display.locale)} more)`;
+  el.count.textContent = items.length === 0 ? `No ${noun}s listed yet` : `${plural(result.total, noun)}${isEmptyQuery(effectiveQuery()) ? '' : ' found'}`;
+  el.filtersApply.textContent = `Show ${plural(result.total, noun)}`;
+  el.grid.replaceChildren(...result.items.slice(0, t.shown).map(view().card));
+  el.empty.hidden = result.total > 0 || items.length === 0;
+  el.emptyTitle.textContent = `No ${noun}s match`;
+  el.more.hidden = result.total <= t.shown;
+  if (!el.more.hidden) el.more.textContent = `Show more ${noun}s (${number(result.total - t.shown)} more)`;
   el.qClear.hidden = el.q.value === '';
 
   el.priceNote.textContent = state.display.priceNote;
   const when = state.updatedAt ? new Date(state.updatedAt).toLocaleString(state.display.locale, { dateStyle: 'medium', timeStyle: 'short' }) : null;
   el.updated.textContent = when ? `Prices updated ${when}` : '';
   showNotice(state.offline ? `Offline. Showing the last prices we received${when ? ` (${when})` : ''}; they may be out of date.` : null);
-  if (state.display.showroom) document.title = `Tyre Finder | ${state.display.showroom}`;
+  if (state.display.showroom) document.title = `${view().label} | ${state.display.showroom}`;
 }
 
 function showNotice(text) {
@@ -344,37 +493,53 @@ function showNotice(text) {
 
 // ---- Detail dialog ---------------------------------------------------------
 
-function openDetail(tyre) {
-  const off = discountPercent(tyre);
-  const saving = (n) => (off > 0 ? h('small', {}, `Save ${money((tyre.mrp - tyre.price) * n)}`) : null);
-  const priceBox = (label, n, featured) =>
-    h('div', { class: featured ? 'featured' : '' }, h('dt', {}, label), h('dd', {}, money(tyre.price * n), saving(n)));
-  const spec = (label, value) => (value == null || value === '' ? null : h('div', {}, h('dt', {}, label), h('dd', {}, value)));
+function openDetail(item, { title, subtitle, tags, quantities, specs, note }) {
+  const off = discountPercent(item);
+  const saving = (n) => (off > 0 ? h('small', {}, `Save ${money((item.mrp - item.price) * n)}`) : null);
+  const spec = ([label, value]) => (value == null || value === '' ? null : h('div', {}, h('dt', {}, label), h('dd', {}, value)));
 
   el.detail.replaceChildren(h('div', { class: 'detail-body' },
     h('div', { class: 'detail-head' },
       h('div', {},
-        h('span', { class: 'card-brand' }, tyre.brand),
-        h('h2', { class: 'detail-title', id: 'detail-title' }, tyre.model),
-        h('p', { class: 'detail-size' }, `${formatSize(tyre)} ${formatService(tyre)}`)),
+        h('span', { class: 'card-brand' }, item.brand),
+        h('h2', { class: 'detail-title', id: 'detail-title' }, title),
+        h('p', { class: 'detail-size' }, subtitle)),
       h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Close', onclick: () => el.detail.close() }, icon(CROSS))),
-    h('div', { class: 'detail-meta' }, stockLabel(tyre), tags(tyre),
-      off > 0 && h('span', {}, h('span', { class: 'mrp' }, `MRP ${money(tyre.mrp)}`), ' ', h('span', { class: 'off' }, `${off}% off`))),
-    h('dl', { class: 'pricing' }, priceBox('1 tyre', 1), priceBox('2 tyres', 2), priceBox('Set of 4', 4, true)),
-    h('dl', { class: 'specs' },
-      spec('Width', `${tyre.width} mm`),
-      spec('Profile', tyre.aspect),
-      spec('Rim size', `${tyre.rim} inch`),
-      spec('Load index', tyre.loadIndex),
-      spec('Speed rating', tyre.speedRating),
-      spec('Tyre type', tyre.type),
-      spec('Vehicle', tyre.vehicleType),
-      spec('Run-flat', tyre.runFlat ? 'Yes' : 'No'),
-      spec('Availability', tyre.inStock ? 'In stock' : 'Available on order'),
-      spec('Product code', tyre.sku)),
-    h('p', { class: 'detail-note' }, state.display.priceNote),
+    h('div', { class: 'detail-meta' }, stockLabel(item), tags,
+      off > 0 && h('span', {}, h('span', { class: 'mrp' }, `MRP ${money(item.mrp)}`), ' ', h('span', { class: 'off' }, `${off}% off`))),
+    h('dl', { class: 'pricing' }, quantities.map(([label, n, featured]) =>
+      h('div', { class: featured ? 'featured' : '' }, h('dt', {}, label), h('dd', {}, money(item.price * n), saving(n))))),
+    h('dl', { class: 'specs' }, [...specs, ['Availability', item.inStock ? 'In stock' : 'Available on order'], ['Product code', item.sku]].map(spec)),
+    h('p', { class: 'detail-note' }, [note, state.display.priceNote].filter(Boolean).join(' ')),
     h('div', { class: 'detail-actions' }, h('button', { type: 'button', class: 'button primary', onclick: () => el.detail.close() }, 'Back to results'))));
   el.detail.showModal();
+}
+
+function openTyre(tyre) {
+  openDetail(tyre, {
+    title: tyre.model,
+    subtitle: `${formatSize(tyre)} ${formatService(tyre)}`,
+    tags: tyreTags(tyre),
+    quantities: [['1 tyre', 1], ['2 tyres', 2], ['Set of 4', 4, true]],
+    specs: [
+      ['Width', `${tyre.width} mm`], ['Profile', tyre.aspect], ['Rim size', `${tyre.rim} inch`], ['Load index', tyre.loadIndex],
+      ['Speed rating', tyre.speedRating], ['Tyre type', tyre.type], ['Vehicle', tyre.vehicleType], ['Run-flat', tyre.runFlat ? 'Yes' : 'No'],
+    ],
+  });
+}
+
+function openAlloy(alloy) {
+  openDetail(alloy, {
+    title: alloy.model,
+    subtitle: formatWheelSize(alloy),
+    tags: alloyTags(alloy),
+    quantities: [['1 wheel', 1], ['Set of 4', 4, true], ['Set of 5, with spare', 5]],
+    specs: [
+      ['Wheel size', `${alloy.diameter} inch`], ['Wheel width', alloy.width && `${alloy.width}J`], ['Bolt pattern (PCD)', alloy.pcd],
+      ['Offset', alloy.offset != null ? `ET${alloy.offset}` : null], ['Centre bore', alloy.centreBore && `${alloy.centreBore} mm`], ['Finish', alloy.finish],
+    ],
+    note: 'Please ask our staff to confirm this wheel fits your car before you choose.',
+  });
 }
 
 // ---- Autocomplete ----------------------------------------------------------
@@ -390,14 +555,14 @@ function closeSuggestions() {
 
 function renderSuggestions() {
   // Suggestions are counted under the other filters, with the typed text itself set aside.
-  state.suggestions = state.loaded ? suggest(state.items, el.q.value, { ...effectiveQuery(), q: '' }) : [];
+  state.suggestions = state.loaded ? suggest(itemsOf(state.view), el.q.value, { ...effectiveQuery(), q: '' }, 10, state.view) : [];
   state.activeSuggestion = -1;
   if (!state.suggestions.length) return closeSuggestions();
   el.suggestions.replaceChildren(...state.suggestions.map((s, i) =>
     h('li', { class: 'suggestion', role: 'option', id: `suggestion-${i}`, 'aria-selected': 'false', onclick: () => applySuggestion(i) },
       h('span', { class: 'suggestion-kind' }, s.kindLabel),
       h('span', { class: 'suggestion-label' }, s.label),
-      h('span', { class: 'suggestion-count' }, plural(s.count, 'tyre')))));
+      h('span', { class: 'suggestion-count' }, plural(s.count, view().noun)))));
   el.suggestions.hidden = false;
   el.q.setAttribute('aria-expanded', 'true');
 }
@@ -418,8 +583,9 @@ function applySuggestion(index) {
   closeSuggestions();
   el.q.blur();
   update(() => {
-    state.query.q = '';
-    state.query.filters = { ...state.query.filters, ...chosen.filters };
+    const { query } = tab();
+    query.q = '';
+    query.filters = { ...query.filters, ...chosen.filters };
   });
 }
 
@@ -436,7 +602,7 @@ let idleTimer;
 function armIdleTimer() {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    if (!isPristine() || el.q.value) reset();
+    if (!isPristine() || el.q.value) reset({ all: true });
     maybeReload();
     armIdleTimer();
   }, IDLE_MS);
@@ -449,11 +615,10 @@ function maybeReload() {
 
 // ---- Wiring ----------------------------------------------------------------
 
-el.sort.replaceChildren(...Object.entries(SORTS).map(([value, label]) => h('option', { value }, label)));
-el.sort.addEventListener('change', () => update(() => (state.query.sort = el.sort.value)));
+el.sort.addEventListener('change', () => update(() => (tab().query.sort = el.sort.value)));
 
 el.q.addEventListener('input', () => {
-  update(() => (state.query.q = el.q.value));
+  update(() => (tab().query.q = el.q.value));
   renderSuggestions();
 });
 el.q.addEventListener('focus', () => el.q.value && renderSuggestions());
@@ -478,7 +643,7 @@ el.form.addEventListener('submit', (event) => {
 el.qClear.addEventListener('click', () => {
   el.q.value = '';
   closeSuggestions();
-  update(() => (state.query.q = ''));
+  update(() => (tab().query.q = ''));
   el.q.focus();
 });
 document.addEventListener('pointerdown', (event) => {
@@ -487,11 +652,11 @@ document.addEventListener('pointerdown', (event) => {
 
 el.home.addEventListener('click', (event) => {
   event.preventDefault();
-  reset();
+  reset({ all: true });
 });
-el.emptyClear.addEventListener('click', reset);
+el.emptyClear.addEventListener('click', () => reset());
 el.more.addEventListener('click', () => {
-  state.shown += PAGE_SIZE;
+  tab().shown += PAGE_SIZE;
   render();
 });
 el.filtersOpen.addEventListener('click', () => setFiltersOpen(true));
@@ -503,6 +668,13 @@ el.filtersApply.addEventListener('click', () => {
 el.detail.addEventListener('click', (event) => {
   if (event.target === el.detail) el.detail.close(); // tap on the backdrop
 });
+
+// The tab bar and the filter panel stick below the top bar, whose height varies with screen width.
+new ResizeObserver(() => {
+  const topbar = el.topbar.offsetHeight;
+  document.documentElement.style.setProperty('--topbar-h', `${topbar}px`);
+  document.documentElement.style.setProperty('--header-h', `${topbar + el.tabs.offsetHeight}px`);
+}).observe(document.body);
 
 if (KIOSK) {
   document.documentElement.classList.add('kiosk-root');

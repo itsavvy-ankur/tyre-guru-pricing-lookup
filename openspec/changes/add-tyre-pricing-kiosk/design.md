@@ -22,7 +22,7 @@ Greenfield repository. See `proposal.md` for motivation. The constraints that sh
 
 - Scaling to catalogues of hundreds of thousands of SKUs. The whole-catalogue approach is deliberate; it stops being appropriate at roughly 20,000 tyres.
 - Per-user roles or an audit trail beyond "last changed by / at".
-- Alloy wheels, ordering, payments (see proposal).
+- Vehicle-to-wheel fitment lookup, service booking, ordering, payments (see proposal).
 
 ## Decisions
 
@@ -91,7 +91,21 @@ In production the service refuses to start without `ADMIN_USERS` and `SESSION_SE
 
 SKUs missing from a file are generated deterministically as an upper-case slug of brand, model, size, load index and speed rating, so re-uploading a sheet is idempotent.
 
-### 7. Assumptions made without confirmation
+### 7. Three catalogues, one pipeline
+
+Tyres, alloy wheels and services differ only in their fields, so each is described once and everything else is shared:
+
+- `server/kinds.js` registers each catalogue: its fields, validator, public view, spreadsheet heading aliases, required columns and template row. The import pipeline, the admin routes (`/api/admin/{tyres|alloys|services}/...`) and storage are written against that description.
+- `web/shared/search.js` holds a schema per catalogue: its facets, searchable words, suggestion kinds and sort orders. `search` and `suggest` take the catalogue as a parameter.
+- The stored document holds three lists (`items` for tyres, kept under its original name, plus `alloys` and `services`). A write replaces one list and carries the other two through unchanged, under the same generation precondition.
+- The customer UI and the admin UI each have a small per-catalogue table (filter groups, card and detail renderers; table columns and form fields) and are otherwise generic.
+
+- *Alternative: one "product" list with a type column.* One spreadsheet would then need columns for every kind, and a replace upload of tyres could delete the alloys. Rejected.
+- *Alternative: a separate stored object per catalogue.* Three reads per refresh and three versions to reconcile for one catalogue response. Rejected while the whole inventory is well under 1 MB.
+
+Services are a price list, not a booking system: they have no stock, may be free, and may carry a "from" price and a charging unit ("per tyre", "per vehicle"). Alloy fitment is recorded as size, bolt pattern, offset and centre bore; matching wheels to a car model is left to staff, and the detail view says so.
+
+### 8. Assumptions made without confirmation
 
 - Currency and locale default to INR and `en-IN`; both are environment settings.
 - Default region is `asia-south1` (Mumbai) for latency. Cloud Storage's always-free 5 GB applies only to `us-east1`, `us-west1` and `us-central1`; in Mumbai the bucket is billed, at well under one cent a month for this data. Deploying with `REGION=us-central1` makes storage strictly free at the cost of roughly 250 ms extra latency on the catalogue refresh, which the customer never waits on.

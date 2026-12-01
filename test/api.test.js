@@ -49,7 +49,7 @@ test('production refuses to start without admin accounts or a session secret', (
 });
 
 test('admin operations require a session', async () => {
-  for (const [method, path] of [['GET', '/api/admin/tyres'], ['GET', '/api/admin/export.csv'], ['GET', '/api/admin/session'], ['POST', '/api/admin/tyres'], ['POST', '/api/admin/import'], ['DELETE', '/api/admin/tyres/M1']]) {
+  for (const [method, path] of [['GET', '/api/admin/tyres'], ['GET', '/api/admin/tyres/export.csv'], ['GET', '/api/admin/session'], ['POST', '/api/admin/tyres'], ['POST', '/api/admin/tyres/import'], ['DELETE', '/api/admin/tyres/M1']]) {
     const res = await call(path, { method, body: method === 'POST' ? {} : undefined });
     assert.equal(res.status, 401, `${method} ${path}`);
     assert.equal(res.json.error.code, 'unauthenticated');
@@ -87,17 +87,17 @@ test('a tampered session cookie is refused', async () => {
 });
 
 test('import: preview changes nothing, apply is all-or-nothing', async () => {
-  const preview = await call('/api/admin/import?mode=merge&dryRun=true', { method: 'POST', body: CSV, headers: { 'content-type': 'text/csv' } });
+  const preview = await call('/api/admin/tyres/import?mode=merge&dryRun=true', { method: 'POST', body: CSV, headers: { 'content-type': 'text/csv' } });
   assert.equal(preview.status, 200);
   assert.deepEqual(preview.json.summary, { total: 4, added: 4, updated: 0, unchanged: 0, removed: 0, resulting: 4 });
   assert.equal((await call('/api/admin/tyres')).json.items.length, 0);
 
-  const bad = await call('/api/admin/import', { method: 'POST', body: CSV + 'X9,Nope,Bad,205/55 R16,100,,1,yes,\n', headers: { 'content-type': 'text/csv' } });
+  const bad = await call('/api/admin/tyres/import', { method: 'POST', body: CSV + 'X9,Nope,Bad,205/55 R16,100,,1,yes,\n', headers: { 'content-type': 'text/csv' } });
   assert.equal(bad.status, 422);
   assert.deepEqual(bad.json.error.details.errors.map((e) => [e.row, e.field]), [[6, 'price']]);
   assert.equal((await call('/api/admin/tyres')).json.items.length, 0);
 
-  const applied = await call('/api/admin/import', { method: 'POST', body: CSV, headers: { 'content-type': 'text/csv' } });
+  const applied = await call('/api/admin/tyres/import', { method: 'POST', body: CSV, headers: { 'content-type': 'text/csv' } });
   assert.equal(applied.status, 200);
   assert.equal(applied.json.applied, true);
   const { items } = (await call('/api/admin/tyres')).json;
@@ -105,14 +105,14 @@ test('import: preview changes nothing, apply is all-or-nothing', async () => {
   assert.equal(items[0].updatedBy, 'asha');
   assert.equal(items[0].stock, 7);
 
-  const notAFile = await call('/api/admin/import', { method: 'POST', body: 'hello\nworld\n', headers: { 'content-type': 'text/csv' } });
+  const notAFile = await call('/api/admin/tyres/import', { method: 'POST', body: 'hello\nworld\n', headers: { 'content-type': 'text/csv' } });
   assert.equal(notAFile.status, 400);
   assert.match(notAFile.json.error.message, /Missing required column/);
 });
 
 test('replace needs confirmation of the number removed', async () => {
   const one = 'sku,brand,model,size,price\nZ1,CEAT,Milaze X3,175/65 R14,3100\n';
-  const unconfirmed = await call('/api/admin/import?mode=replace', { method: 'POST', body: one, headers: { 'content-type': 'text/csv' } });
+  const unconfirmed = await call('/api/admin/tyres/import?mode=replace', { method: 'POST', body: one, headers: { 'content-type': 'text/csv' } });
   assert.equal(unconfirmed.status, 409);
   assert.equal(unconfirmed.json.error.details.summary.removed, 4);
   assert.equal((await call('/api/admin/tyres')).json.items.length, 4);
@@ -177,11 +177,11 @@ test('single-tyre create, edit and delete', async () => {
 });
 
 test('export downloads a CSV that re-imports unchanged', async () => {
-  const csv = await call('/api/admin/export.csv');
-  assert.match(csv.headers.get('content-disposition'), /attachment; filename="?tyre-inventory-/);
-  const { json } = await call('/api/admin/import?mode=replace&dryRun=true', { method: 'POST', body: csv.text, headers: { 'content-type': 'text/csv' } });
+  const csv = await call('/api/admin/tyres/export.csv');
+  assert.match(csv.headers.get('content-disposition'), /attachment; filename="?tyres-/);
+  const { json } = await call('/api/admin/tyres/import?mode=replace&dryRun=true', { method: 'POST', body: csv.text, headers: { 'content-type': 'text/csv' } });
   assert.deepEqual([json.summary.added, json.summary.updated, json.summary.removed, json.errors.length], [0, 0, 0, 0]);
-  assert.equal((await call('/api/admin/template.csv')).status, 200);
+  assert.equal((await call('/api/admin/tyres/template.csv')).status, 200);
 });
 
 test('security headers, static pages and health', async () => {

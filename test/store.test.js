@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { KINDS } from '../server/kinds.js';
 import { Repository } from '../server/repository.js';
 import { ConflictError, FileStore, MemoryStore, NO_VERSION } from '../server/store.js';
 
@@ -34,13 +35,14 @@ test('Repository: simultaneous edits from two instances both persist', async () 
   const store = new MemoryStore();
   const a = new Repository(store);
   const b = new Repository(store);
-  await a.mutate(() => [{ sku: 'X', active: true, stock: 1 }]);
+  await a.mutate(KINDS.tyre, () => [{ sku: 'X', active: true, stock: 1 }]);
   await Promise.all([
-    a.mutate((items) => [...items, { sku: 'A', active: true, stock: 0 }]),
-    b.mutate((items) => [...items, { sku: 'B', active: true, stock: 0 }]),
-    a.mutate((items) => [...items, { sku: 'C', active: false, stock: 0 }]),
+    a.mutate(KINDS.tyre, (items) => [...items, { sku: 'A', active: true, stock: 0 }]),
+    b.mutate(KINDS.tyre, (items) => [...items, { sku: 'B', active: true, stock: 0 }]),
+    a.mutate(KINDS.tyre, (items) => [...items, { sku: 'C', active: false, stock: 0 }]),
   ]);
-  const { items, publicItems } = await a.get({ fresh: true });
+  const inv = await a.get({ fresh: true });
+  const [items, publicItems] = [inv.all.tyre, inv.public.tyre];
   assert.deepEqual(items.map((t) => t.sku).sort(), ['A', 'B', 'C', 'X']);
   assert.deepEqual(publicItems.map((t) => t.sku).sort(), ['A', 'B', 'X'], 'inactive tyres are not public');
 });
@@ -53,14 +55,14 @@ test('Repository: reads are cached and revalidated after the TTL', async () => {
   await cached.get();
   await cached.get();
   assert.equal(reads, 1);
-  await new Repository(store).mutate(() => [{ sku: 'N', active: true, stock: 1 }]);
-  assert.equal((await cached.get()).items.length, 0, 'served from cache inside the TTL');
-  assert.equal((await cached.get({ fresh: true })).items.length, 1);
+  await new Repository(store).mutate(KINDS.tyre, () => [{ sku: 'N', active: true, stock: 1 }]);
+  assert.equal((await cached.get()).all.tyre.length, 0, 'served from cache inside the TTL');
+  assert.equal((await cached.get({ fresh: true })).all.tyre.length, 1);
 });
 
 test('Repository: an aborted change leaves the inventory untouched', async () => {
   const repo = new Repository(new MemoryStore());
-  await repo.mutate(() => [{ sku: 'X', active: true, stock: 1 }]);
-  await assert.rejects(repo.mutate(() => { throw new Error('invalid'); }), /invalid/);
-  assert.equal((await repo.get({ fresh: true })).items.length, 1);
+  await repo.mutate(KINDS.tyre, () => [{ sku: 'X', active: true, stock: 1 }]);
+  await assert.rejects(repo.mutate(KINDS.tyre, () => { throw new Error('invalid'); }), /invalid/);
+  assert.equal((await repo.get({ fresh: true })).all.tyre.length, 1);
 });

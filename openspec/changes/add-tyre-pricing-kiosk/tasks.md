@@ -50,6 +50,17 @@
 - [x] 8.1 Run the full automated test suite and verify it passes
 - [x] 8.2 Run `openspec validate add-tyre-pricing-kiosk --strict` and verify it passes
 
+## 9. Alloy wheels and services
+
+- [x] 9.1 Describe each catalogue once in `server/kinds.js` and make the import pipeline, repository and admin routes generic, and verify the existing tyre tests still pass
+- [x] 9.2 Add alloy wheel and service validation, public views and spreadsheet headings, and verify with `test/catalogues.test.js`
+- [x] 9.3 Add per-catalogue search schemas (facets, suggestions, sorts) to the shared search module and verify alloy and service search in `test/catalogues.test.js`
+- [x] 9.4 Add public search for alloys and services and include all three catalogues in the catalogue response, and verify the public data boundary in `test/catalogues.test.js`
+- [x] 9.5 Add catalogue tabs, alloy cards and detail view, and the services list to the customer interface, and verify with the alloy and service checks in `e2e/browser.mjs`
+- [x] 9.6 Add catalogue tabs, per-catalogue tables, forms and upload help to the admin interface, and verify add, edit and upload for alloys and services in `e2e/browser.mjs`
+- [x] 9.7 Add sample alloy wheels and services and seed all three catalogues, and verify `npm run seed` reports each
+- [x] 9.8 Update `README.md` with the alloy and service file formats and verify `openspec validate add-tyre-pricing-kiosk --strict` passes
+
 ## Workflow follow-up
 
 - Deploy to Google Cloud with `deploy/deploy.sh` once local testing is accepted.

@@ -5,11 +5,11 @@ Exposes the public tyre catalogue, search and suggestions as a read-only JSON AP
 ## ADDED Requirements
 
 ### Requirement: Catalogue download
-The API SHALL return the complete public catalogue in one JSON response together with a version identifier, the time of the last change, and the display settings (currency, locale, price note). The response SHALL contain only active tyres.
+The API SHALL return the complete public catalogue (tyres, alloy wheels and services) in one JSON response together with a version identifier, the time of the last change, and the display settings (currency, locale, price note). The response SHALL contain only active entries.
 
 #### Scenario: Fetching the catalogue
 - **WHEN** a client requests the catalogue
-- **THEN** it receives every active tyre with its public fields, the catalogue version and the display settings
+- **THEN** it receives every active tyre, alloy wheel and service with its public fields, the catalogue version and the display settings
 
 ### Requirement: Conditional requests
 The API SHALL support conditional catalogue requests so that a client holding the current version receives a "not modified" response with no body.
@@ -23,25 +23,29 @@ The API SHALL support conditional catalogue requests so that a client holding th
 - **THEN** the API responds 200 with the new catalogue and a new entity tag
 
 ### Requirement: Server-side search
-The API SHALL offer a search operation accepting free text, facet filters, price range, in-stock flag, sort order and paging, and returning the matching tyres, the total count and the facet counts, with the same semantics as the customer interface.
+The API SHALL offer a search operation for each catalogue (tyres, alloy wheels, services) accepting free text, that catalogue's facet filters, price range, sort order and paging, and returning the matching entries, the total count and the facet counts, with the same semantics as the customer interface.
 
 #### Scenario: Filtered search
 - **WHEN** a client requests tyres with brand "Michelin" and rim 16
 - **THEN** the response lists matching tyres, their total, and counts for every facet
+
+#### Scenario: Alloy wheel search
+- **WHEN** a client requests alloy wheels with diameter 17 and bolt pattern 5x114.3
+- **THEN** the response lists matching wheels, their total, and counts for the alloy facets
 
 #### Scenario: Invalid parameter
 - **WHEN** a client sends a non-numeric price bound or an unknown sort order
 - **THEN** the API responds 400 with a message naming the invalid parameter
 
 ### Requirement: Suggestion lookup
-The API SHALL offer a suggestion operation that returns autocomplete suggestions for a text fragment, each with its kind, value, label and result count.
+The API SHALL offer a suggestion operation that returns autocomplete suggestions for a text fragment within a named catalogue (tyres by default), each with its kind, value, label and result count.
 
 #### Scenario: Suggesting
 - **WHEN** a client requests suggestions for "bri"
 - **THEN** the response includes a brand suggestion for "Bridgestone" with a count
 
 ### Requirement: Public data boundary
-Public API responses SHALL NOT include stock quantities, inactive tyres, internal notes, or who last changed a record. Availability SHALL be expressed only as in stock or not.
+Public API responses SHALL NOT include stock quantities, inactive entries, internal notes, or who last changed a record, for any catalogue. Availability SHALL be expressed only as in stock or not.
 
 #### Scenario: Stock is not disclosed
 - **WHEN** a client fetches a tyre with 7 units in stock

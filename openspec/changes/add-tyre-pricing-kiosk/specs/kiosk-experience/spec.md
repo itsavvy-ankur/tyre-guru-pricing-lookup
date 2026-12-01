@@ -15,6 +15,17 @@ The customer interface SHALL be usable without horizontal scrolling on viewports
 - **WHEN** the interface is opened on a 1920x1080 display
 - **THEN** filters stay visible beside a multi-column result grid
 
+### Requirement: Switching between catalogues
+The customer interface SHALL let a customer switch between tyres, alloy wheels and services with one touch, SHALL keep each catalogue's search and filters while the customer looks at another, and SHALL NOT offer a catalogue that has no entries.
+
+#### Scenario: Looking at alloys and coming back
+- **WHEN** a customer filters tyres to one brand, opens alloy wheels, then returns to tyres
+- **THEN** the tyre brand filter is still applied
+
+#### Scenario: Nothing uploaded for a catalogue
+- **WHEN** the showroom has uploaded tyres but no alloy wheels or services
+- **THEN** only the tyre finder is shown, with no catalogue switcher
+
 ### Requirement: Touch operation
 Every interactive control in the customer interface SHALL be operable by touch alone and SHALL present a touch target of at least 44 by 44 CSS pixels.
 
@@ -30,7 +41,7 @@ The system SHALL provide a kiosk mode, enabled through the address used to open 
 - **THEN** no link to the admin area or to any external site is present
 
 ### Requirement: Idle reset
-In kiosk mode the system SHALL return to its initial state after a period without customer interaction, clearing typed text, filters, sort order and any open detail view. The period SHALL default to 90 seconds and SHALL be configurable.
+In kiosk mode the system SHALL return to its initial state after a period without customer interaction: the tyre finder, with typed text, filters and sort order cleared in every catalogue and any detail view closed. The period SHALL default to 90 seconds and SHALL be configurable.
 
 #### Scenario: Customer walks away
 - **WHEN** a customer leaves filters applied and nobody touches the kiosk for the idle period

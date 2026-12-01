@@ -98,9 +98,10 @@ URL="$(gc run services describe "$SERVICE" --region "$REGION" --format 'value(st
 cat <<DONE
 
 Deployed.
-  Tyre finder:  ${URL}/
+  Finder:       ${URL}/
   Kiosk:        ${URL}/?kiosk=1
   Admin:        ${URL}/admin/
 
-The inventory starts empty: sign in to the admin area and upload your file.
+The inventory starts empty: sign in to the admin area and upload a file for each of
+tyres, alloy wheels and services.
 DONE

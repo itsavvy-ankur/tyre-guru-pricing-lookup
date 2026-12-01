@@ -6,10 +6,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import compression from 'compression';
 import express from 'express';
-import { DEFAULT_SORT, FACETS, SORTS, search, suggest } from '../web/shared/search.js';
+import { SCHEMAS, search, suggest } from '../web/shared/search.js';
 import { LoginThrottle, checkCredentials, createSession, verifySession } from './auth.js';
 import { ImportError, mapRows, planImport, readRows, templateCsv, toCsv } from './import.js';
-import { harmonise, normalizeTyre } from './inventory.js';
+import { harmonise } from './inventory.js';
+import { KINDS, KIND_BY_PATH } from './kinds.js';
 import { ConflictError } from './store.js';
 
 const WEB_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
@@ -71,11 +72,12 @@ function flagParam(query, name) {
   throw new HttpError(400, 'invalid_parameter', `Parameter "${name}" must be true or false`);
 }
 
-function parseSearchQuery(q) {
-  const sort = q.sort ?? DEFAULT_SORT;
-  if (!Object.hasOwn(SORTS, sort)) throw new HttpError(400, 'invalid_parameter', `Parameter "sort" must be one of: ${Object.keys(SORTS).join(', ')}`);
+function parseSearchQuery(q, kindId = 'tyre') {
+  const schema = SCHEMAS[kindId];
+  const sort = q.sort ?? schema.defaultSort;
+  if (!Object.hasOwn(schema.sorts, sort)) throw new HttpError(400, 'invalid_parameter', `Parameter "sort" must be one of: ${Object.keys(schema.sorts).join(', ')}`);
   const filters = {};
-  for (const { key } of FACETS) {
+  for (const { key } of schema.facets) {
     const values = list(q[key]);
     if (values.length) filters[key] = values;
   }
@@ -114,8 +116,8 @@ export function createApp({ repository, config }) {
   });
 
   api.get('/health', async (req, res) => {
-    const { items, version } = await repository.get();
-    res.json({ status: 'ok', tyres: items.length, version });
+    const { all, version } = await repository.get();
+    res.json({ status: 'ok', tyres: all.tyre.length, alloys: all.alloy.length, services: all.service.length, version });
   });
 
   api.get('/catalogue', async (req, res) => {
@@ -123,33 +125,41 @@ export function createApp({ repository, config }) {
     const etag = `"${crypto.createHash('sha1').update(`${inv.version}|${appId}|${JSON.stringify(config.display)}`).digest('base64url')}"`;
     res.set('ETag', etag);
     if (req.headers['if-none-match'] === etag) return res.status(304).end();
-    res.json({ version: inv.version, updatedAt: inv.updatedAt, app: appId, display: config.display, items: inv.publicItems });
-  });
-
-  api.get('/tyres', async (req, res) => {
-    const query = parseSearchQuery(req.query);
-    const pageSize = Math.min(numberParam(req.query, 'pageSize') ?? 24, 200) || 24;
-    const page = Math.max(1, Math.floor(numberParam(req.query, 'page') ?? 1));
-    const { publicItems, version } = await repository.get();
-    const result = search(publicItems, query);
     res.json({
-      version,
-      total: result.total,
-      page,
-      pageSize,
-      items: result.items.slice((page - 1) * pageSize, page * pageSize),
-      facets: Object.fromEntries(FACETS.filter((f) => !f.hidden).map((f) => [f.key, result.facets[f.key]])),
-      inStockCount: result.inStockCount,
-      runFlatCount: result.runFlatCount,
-      priceRange: result.priceRange,
+      version: inv.version, updatedAt: inv.updatedAt, app: appId, display: config.display,
+      items: inv.public.tyre, alloys: inv.public.alloy, services: inv.public.service,
     });
   });
 
+  // GET /api/tyres, /api/alloys and /api/services: the same search, one per catalogue.
+  for (const kind of Object.values(KINDS)) {
+    api.get(`/${kind.path}`, async (req, res) => {
+      const query = parseSearchQuery(req.query, kind.id);
+      const pageSize = Math.min(numberParam(req.query, 'pageSize') ?? 24, 200) || 24;
+      const page = Math.max(1, Math.floor(numberParam(req.query, 'page') ?? 1));
+      const inv = await repository.get();
+      const result = search(inv.public[kind.id], query, kind.id);
+      res.json({
+        version: inv.version,
+        total: result.total,
+        page,
+        pageSize,
+        items: result.items.slice((page - 1) * pageSize, page * pageSize),
+        facets: Object.fromEntries(SCHEMAS[kind.id].facets.filter((f) => !f.hidden).map((f) => [f.key, result.facets[f.key]])),
+        priceRange: result.priceRange,
+        ...(kind.id === 'service' ? {} : { inStockCount: result.inStockCount }),
+        ...(kind.id === 'tyre' ? { runFlatCount: result.runFlatCount } : {}),
+      });
+    });
+  }
+
   api.get('/suggest', async (req, res) => {
-    const query = parseSearchQuery({ ...req.query, q: '' });
-    const { publicItems } = await repository.get();
+    const kindId = req.query.kind ?? 'tyre';
+    if (!Object.hasOwn(KINDS, kindId)) throw new HttpError(400, 'invalid_parameter', `Parameter "kind" must be one of: ${Object.keys(KINDS).join(', ')}`);
+    const query = parseSearchQuery({ ...req.query, q: '' }, kindId);
+    const inv = await repository.get();
     const text = typeof req.query.q === 'string' ? req.query.q.slice(0, 200) : '';
-    res.json({ suggestions: suggest(publicItems, text, query) });
+    res.json({ suggestions: suggest(inv.public[kindId], text, query, 10, kindId) });
   });
 
   // ---- Admin API --------------------------------------------------------
@@ -201,79 +211,89 @@ export function createApp({ repository, config }) {
     res.json({ username: req.admin.username, expiresAt: req.admin.expiresAt, display: config.display });
   });
 
-  admin.get('/tyres', async (req, res) => {
-    const inv = await repository.get({ fresh: true });
-    res.json({ version: inv.version, updatedAt: inv.updatedAt, items: inv.items });
+  // Everything below is addressed per catalogue: /api/admin/tyres, /alloys or /services.
+  admin.param('kind', (req, res, next, path) => {
+    req.kind = KIND_BY_PATH[path];
+    next(req.kind ? undefined : new HttpError(404, 'not_found', 'No such API operation'));
   });
 
-  function validated(body, existing) {
-    const { tyre, errors } = normalizeTyre(body ?? {});
+  admin.get('/:kind', async (req, res) => {
+    const inv = await repository.get({ fresh: true });
+    res.json({ version: inv.version, updatedAt: inv.updatedAt, items: inv.all[req.kind.id] });
+  });
+
+  function validated(kind, body, existing) {
+    const { record, errors } = kind.normalize(body ?? {});
     if (errors.length) throw new HttpError(422, 'validation_failed', errors[0].message, errors);
-    return harmonise([tyre], existing)[0];
+    return harmonise([record], existing, kind.harmonise)[0];
   }
 
-  const stamp = (tyre, req) => ({ ...tyre, updatedAt: new Date().toISOString(), updatedBy: req.admin.username });
+  const stamp = (record, req) => ({ ...record, updatedAt: new Date().toISOString(), updatedBy: req.admin.username });
 
-  admin.post('/tyres', async (req, res) => {
+  admin.post('/:kind', async (req, res) => {
+    const { kind } = req;
     let created;
-    await repository.mutate((items) => {
-      const tyre = validated(req.body, items);
-      if (items.some((t) => t.sku === tyre.sku)) throw new HttpError(409, 'duplicate_sku', `A tyre with SKU ${tyre.sku} already exists`);
-      created = stamp(tyre, req);
+    await repository.mutate(kind, (items) => {
+      const record = validated(kind, req.body, items);
+      if (items.some((t) => t.sku === record.sku)) throw new HttpError(409, 'duplicate_sku', `A ${kind.noun} with SKU ${record.sku} already exists`);
+      created = stamp(record, req);
       return [...items, created];
     }, req.admin.username);
     res.status(201).json(created);
   });
 
-  admin.put('/tyres/:sku', async (req, res) => {
+  admin.put('/:kind/:sku', async (req, res) => {
+    const { kind } = req;
     const sku = req.params.sku.toUpperCase();
     let updated;
-    await repository.mutate((items) => {
+    await repository.mutate(kind, (items) => {
       const index = items.findIndex((t) => t.sku === sku);
-      if (index < 0) throw new HttpError(404, 'not_found', `No tyre with SKU ${sku}`);
-      updated = stamp(validated({ ...req.body, sku }, items.toSpliced(index, 1)), req);
+      if (index < 0) throw new HttpError(404, 'not_found', `No ${kind.noun} with SKU ${sku}`);
+      updated = stamp(validated(kind, { ...req.body, sku }, items.toSpliced(index, 1)), req);
       return items.with(index, updated);
     }, req.admin.username);
     res.json(updated);
   });
 
-  admin.delete('/tyres/:sku', async (req, res) => {
+  admin.delete('/:kind/:sku', async (req, res) => {
+    const { kind } = req;
     const sku = req.params.sku.toUpperCase();
-    await repository.mutate((items) => {
-      if (!items.some((t) => t.sku === sku)) throw new HttpError(404, 'not_found', `No tyre with SKU ${sku}`);
+    await repository.mutate(kind, (items) => {
+      if (!items.some((t) => t.sku === sku)) throw new HttpError(404, 'not_found', `No ${kind.noun} with SKU ${sku}`);
       return items.filter((t) => t.sku !== sku);
     }, req.admin.username);
     res.status(204).end();
   });
 
-  admin.post('/import', express.raw({ type: () => true, limit: '5mb' }), async (req, res) => {
+  admin.post('/:kind/import', express.raw({ type: () => true, limit: '5mb' }), async (req, res) => {
+    const { kind } = req;
     const mode = req.query.mode ?? 'merge';
     const dryRun = flagParam(req.query, 'dryRun');
     const confirmRemove = numberParam(req.query, 'confirmRemove');
     let mapped;
     try {
       if (mode !== 'merge' && mode !== 'replace') throw new ImportError('Mode must be "merge" or "replace"');
-      mapped = mapRows(await readRows(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)));
+      mapped = mapRows(await readRows(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)), kind);
     } catch (err) {
       if (err instanceof ImportError) throw new HttpError(400, 'invalid_file', err.message);
       throw err;
     }
-    const options = { mode, user: req.admin.username };
+    const options = { mode, user: req.admin.username, kind };
 
     if (dryRun) {
-      const { items } = await repository.get({ fresh: true });
-      const { summary, errors } = planImport(items, mapped, options);
+      const { all } = await repository.get({ fresh: true });
+      const { summary, errors } = planImport(all[kind.id], mapped, options);
       return res.json({ applied: false, mode, summary, errors });
     }
 
     let outcome;
-    await repository.mutate((items) => {
+    await repository.mutate(kind, (items) => {
       const plan = planImport(items, mapped, options);
       if (plan.errors.length) {
         throw new HttpError(422, 'import_rejected', `${plan.errors.length} problem(s) found. Nothing was changed.`, { summary: plan.summary, errors: plan.errors });
       }
       if (plan.summary.removed > 0 && confirmRemove !== plan.summary.removed) {
-        throw new HttpError(409, 'confirmation_required', `This upload would remove ${plan.summary.removed} tyre(s). Preview it again and confirm.`, { summary: plan.summary });
+        throw new HttpError(409, 'confirmation_required', `This upload would remove ${plan.summary.removed} ${kind.noun}(s). Preview it again and confirm.`, { summary: plan.summary });
       }
       outcome = plan.summary;
       return plan.items;
@@ -281,13 +301,13 @@ export function createApp({ repository, config }) {
     res.json({ applied: true, mode, summary: outcome, errors: [] });
   });
 
-  admin.get('/export.csv', async (req, res) => {
-    const { items } = await repository.get({ fresh: true });
-    res.attachment(`tyre-inventory-${new Date().toISOString().slice(0, 10)}.csv`).type('text/csv').send(toCsv(items));
+  admin.get('/:kind/export.csv', async (req, res) => {
+    const { all } = await repository.get({ fresh: true });
+    res.attachment(`${req.kind.path}-${new Date().toISOString().slice(0, 10)}.csv`).type('text/csv').send(toCsv(all[req.kind.id], req.kind));
   });
 
-  admin.get('/template.csv', (req, res) => {
-    res.attachment('tyre-inventory-template.csv').type('text/csv').send(templateCsv());
+  admin.get('/:kind/template.csv', (req, res) => {
+    res.attachment(`${req.kind.path}-template.csv`).type('text/csv').send(templateCsv(req.kind));
   });
 
   api.use('/admin', admin);

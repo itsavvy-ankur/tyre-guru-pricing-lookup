@@ -3,6 +3,7 @@
 //   STORAGE_EMULATOR_HOST=http://localhost:4443 npm test
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { KINDS } from '../server/kinds.js';
 import { Repository } from '../server/repository.js';
 import { ConflictError, GcsStore, NO_VERSION } from '../server/store.js';
 
@@ -26,8 +27,8 @@ test('GcsStore: generation preconditions give optimistic concurrency', { skip: !
   const a = new Repository(store);
   const b = new Repository(new GcsStore(bucket, 'inventory.json'));
   await Promise.all([
-    a.mutate((items) => [...items, 'a']),
-    b.mutate((items) => [...items, 'b']),
+    a.mutate(KINDS.tyre, (items) => [...items, 'a']),
+    b.mutate(KINDS.tyre, (items) => [...items, 'b']),
   ]);
-  assert.deepEqual((await a.get({ fresh: true })).items.toSorted(), [1, 2, 'a', 'b'].toSorted());
+  assert.deepEqual((await a.get({ fresh: true })).all.tyre.toSorted(), [1, 2, 'a', 'b'].toSorted());
 });

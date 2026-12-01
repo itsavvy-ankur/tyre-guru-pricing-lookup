@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Tyre Finder | Tyrex by TyreGuru</title>
-  <meta name="description" content="Find tyres by brand, size and type and see prices at Tyrex by TyreGuru.">
+  <title>Tyres, alloys and services | Tyrex by TyreGuru</title>
+  <meta name="description" content="Find tyres, alloy wheels and tyre services with prices at Tyrex by TyreGuru.">
   <meta name="theme-color" content="#0e0f12">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
@@ -26,8 +26,8 @@
     <form class="searchbox" id="search-form" role="search" autocomplete="off">
       <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
       <input id="q" type="text" inputmode="search" enterkeyhint="search" spellcheck="false" autocapitalize="off"
-             placeholder="Search brand, model or size, e.g. 205/55 R16"
-             role="combobox" aria-label="Search tyres" aria-autocomplete="list" aria-expanded="false" aria-controls="suggestions">
+             placeholder="Search"
+             role="combobox" aria-label="Search" aria-autocomplete="list" aria-expanded="false" aria-controls="suggestions">
       <button type="button" id="q-clear" class="icon-button" aria-label="Clear search" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
       </button>
@@ -39,6 +39,8 @@
       Filters <span id="filters-badge" class="badge" hidden></span>
     </button>
   </header>
+
+  <nav id="tabs" class="tabs" role="tablist" aria-label="What are you looking for?"></nav>
 
   <p id="notice" class="notice" role="status" hidden></p>
 
@@ -58,7 +60,7 @@
 
     <section class="results" aria-label="Results">
       <div class="toolbar">
-        <h1 id="count" class="count" aria-live="polite">Loading tyres…</h1>
+        <h1 id="count" class="count" aria-live="polite">Loading…</h1>
         <label class="sort">
           <span>Sort</span>
           <select id="sort" aria-label="Sort results"></select>
@@ -67,11 +69,11 @@
       <div id="chips" class="chips" aria-label="Active filters"></div>
       <div id="grid" class="grid"></div>
       <div id="empty" class="empty" hidden>
-        <h2>No tyres match</h2>
+        <h2 id="empty-title">Nothing matches</h2>
         <p>Try removing a filter, or ask our staff. We can order most sizes.</p>
         <button type="button" id="empty-clear" class="button primary">Clear all filters</button>
       </div>
-      <button type="button" id="more" class="button more" hidden>Show more tyres</button>
+      <button type="button" id="more" class="button more" hidden>Show more</button>
     </section>
   </main>
 
