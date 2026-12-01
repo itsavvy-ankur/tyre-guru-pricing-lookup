@@ -1,0 +1,73 @@
+## Purpose
+
+Defines how the customer interface behaves on the showroom kiosk, on desktop browsers and on phones, so one interface serves every client and an unattended kiosk always returns to a usable state.
+
+## ADDED Requirements
+
+### Requirement: Responsive layout
+The customer interface SHALL be usable without horizontal scrolling on viewports from 320 CSS pixels wide up to large landscape and portrait kiosk displays, adapting the filter panel and result grid to the space available.
+
+#### Scenario: Phone
+- **WHEN** the interface is opened on a 360-pixel-wide phone
+- **THEN** results are shown in a single column and filters open in a full-screen panel
+
+#### Scenario: Landscape kiosk
+- **WHEN** the interface is opened on a 1920x1080 display
+- **THEN** filters stay visible beside a multi-column result grid
+
+### Requirement: Touch operation
+Every interactive control in the customer interface SHALL be operable by touch alone and SHALL present a touch target of at least 44 by 44 CSS pixels.
+
+#### Scenario: Selecting a filter by touch
+- **WHEN** a customer taps a facet value on a touch screen
+- **THEN** the filter is applied without requiring hover, right-click or a keyboard
+
+### Requirement: Kiosk mode
+The system SHALL provide a kiosk mode, enabled through the address used to open the interface, in which the interface offers no links that leave the tyre finder and suppresses text selection and context menus.
+
+#### Scenario: Opening in kiosk mode
+- **WHEN** the interface is opened with the kiosk parameter
+- **THEN** no link to the admin area or to any external site is present
+
+### Requirement: Idle reset
+In kiosk mode the system SHALL return to its initial state after a period without customer interaction, clearing typed text, filters, sort order and any open detail view. The period SHALL default to 90 seconds and SHALL be configurable.
+
+#### Scenario: Customer walks away
+- **WHEN** a customer leaves filters applied and nobody touches the kiosk for the idle period
+- **THEN** the interface shows the full catalogue with no filters and the search box empty
+
+#### Scenario: Continued use
+- **WHEN** a customer keeps interacting with the kiosk
+- **THEN** the interface is not reset
+
+### Requirement: Fresh prices without attendance
+The customer interface SHALL pick up inventory changes made by administrators without anyone reloading the page, within five minutes of the change.
+
+#### Scenario: Price changed during the day
+- **WHEN** an administrator changes a tyre's price while the kiosk is running
+- **THEN** the kiosk shows the new price within five minutes with no manual action
+
+### Requirement: Offline tolerance
+After it has loaded once, the customer interface SHALL keep working from the most recently received catalogue when the network or the service is unavailable, and SHALL indicate that prices may be out of date.
+
+#### Scenario: Network drops
+- **WHEN** the kiosk loses its connection after loading the catalogue
+- **THEN** search, filtering and pricing continue to work and an "offline" notice is shown
+
+#### Scenario: Restart while offline
+- **WHEN** the kiosk browser is restarted without a connection
+- **THEN** the interface opens and shows the last catalogue it received
+
+### Requirement: Installable on phones
+The customer interface SHALL be installable to a phone or tablet home screen and SHALL open full-screen when launched from there.
+
+#### Scenario: Add to home screen
+- **WHEN** a customer adds the interface to their phone's home screen and launches it
+- **THEN** it opens without browser chrome and shows the tyre finder
+
+### Requirement: Accessibility
+The customer interface SHALL be operable with a keyboard, SHALL expose names and states of controls to assistive technology, and SHALL keep text contrast at or above WCAG 2.1 AA.
+
+#### Scenario: Keyboard autocomplete
+- **WHEN** a user types in the search box and presses the down arrow and Enter
+- **THEN** the highlighted suggestion is applied as a filter

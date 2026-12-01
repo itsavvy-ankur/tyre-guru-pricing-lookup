@@ -1,0 +1,23 @@
+{
+  "name": "tyre-guru-pricing-lookup",
+  "version": "1.0.0",
+  "description": "Tyre pricing lookup kiosk and admin for Tyrex by TyreGuru",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "seed": "node scripts/seed.js",
+    "hash-password": "node scripts/hash-password.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@google-cloud/storage": "^9.0.0",
+    "csv-parse": "^7.0.3",
+    "express": "^5.3.0",
+    "read-excel-file": "^9.3.20"
+  }
+}

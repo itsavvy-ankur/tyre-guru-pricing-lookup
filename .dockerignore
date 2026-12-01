@@ -1,0 +1,8 @@
+node_modules
+.git
+.data
+.env
+test
+openspec
+deploy
+*.md
