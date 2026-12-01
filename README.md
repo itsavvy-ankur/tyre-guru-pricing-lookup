@@ -40,7 +40,7 @@ to start without real accounts (see [Admin accounts](#admin-accounts)).
 npm test
 ```
 
-51 tests covering search, validation, import, storage, authentication and the HTTP API. They need no
+52 tests covering search, validation, import, storage, authentication and the HTTP API. They need no
 network. One of them exercises the Cloud Storage backend and is skipped unless an emulator is running:
 
 ```sh
@@ -86,7 +86,9 @@ spaces and order, and common alternatives are understood:
 Every upload is previewed first: how many tyres would be added, updated, left alone and removed, plus
 every problem row with its row number. **An upload is applied only if every row is valid.**
 
-- **Merge** adds and updates the tyres in the file and leaves the rest alone.
+- **Merge** adds and updates the tyres in the file and leaves the rest alone. It only touches the columns
+  the file has, so a sheet with just SKU, brand, model, size and price updates prices without disturbing
+  stock, tyre type or notes.
 - **Replace** makes the inventory exactly match the file, and asks you to confirm the number removed.
 
 **Export CSV** downloads the whole inventory in a form you can edit and upload again.

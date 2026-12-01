@@ -5,6 +5,7 @@ import { readSheet } from 'read-excel-file/node';
 import { FIELDS, harmonise, normalizeTyre, sameData } from './inventory.js';
 
 export const MAX_ROWS = 20_000;
+const SIZE_FIELDS = new Set(['width', 'aspect', 'rim', 'loadIndex', 'speedRating']);
 
 export class ImportError extends Error {}
 
@@ -97,6 +98,7 @@ export function planImport(current, mapped, { mode = 'merge', user = null, now =
   const errors = [];
   const incoming = [];
   const firstRowBySku = new Map();
+  const bySku = new Map(current.map((t) => [t.sku, t]));
 
   for (const { row, raw } of mapped) {
     const { tyre, errors: rowErrors } = normalizeTyre(raw);
@@ -107,12 +109,21 @@ export function planImport(current, mapped, { mode = 'merge', user = null, now =
       continue;
     }
     firstRowBySku.set(tyre.sku, row);
+    // A merge only touches the columns the file has: a price-only sheet must not blank
+    // the tyre type or notes of tyres that are already in the inventory.
+    const before = mode === 'merge' ? bySku.get(tyre.sku) : null;
+    if (before) {
+      for (const field of FIELDS) {
+        const supplied = field in raw || ('size' in raw && SIZE_FIELDS.has(field));
+        if (!supplied) tyre[field] = before[field];
+      }
+      if (!('mrp' in raw)) tyre.mrp = Math.max(before.mrp, tyre.price);
+    }
     incoming.push(tyre);
   }
 
   harmonise(incoming, mode === 'merge' ? current : []);
 
-  const bySku = new Map(current.map((t) => [t.sku, t]));
   const summary = { total: mapped.length, added: 0, updated: 0, unchanged: 0, removed: 0 };
   const stamped = incoming.map((t) => {
     const before = bySku.get(t.sku);

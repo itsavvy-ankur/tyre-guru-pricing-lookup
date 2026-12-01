@@ -54,6 +54,10 @@ The system SHALL offer two upload modes: merge, which adds new SKUs and updates 
 - **WHEN** a file with 10 rows is merged into an inventory of 100 tyres, 4 of which share SKUs with the file
 - **THEN** the inventory has 106 tyres, 4 updated and 6 added
 
+#### Scenario: Merge with a partial sheet
+- **WHEN** a merged file has no tyre type, vehicle, stock or notes columns
+- **THEN** existing tyres keep their tyre type, vehicle, stock and notes, and only the columns present in the file are updated
+
 #### Scenario: Replace
 - **WHEN** a file with 10 rows replaces an inventory of 100 tyres and the administrator confirms
 - **THEN** the inventory has exactly those 10 tyres

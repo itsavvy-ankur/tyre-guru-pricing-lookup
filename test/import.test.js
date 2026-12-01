@@ -54,6 +54,21 @@ test('merge adds and updates, leaving other tyres alone', async () => {
   assert.ok(items.some((t) => t.brand === 'Apollo'));
 });
 
+test('merge leaves fields alone when the file has no column for them', async () => {
+  const { items: current } = await plan([], 'sku,brand,model,size,mrp,price,stock,type,vehicle,notes\nS1,Michelin,Primacy 4,205/55 R16 91V,9800,8990,4,Touring,Sedan,shelf B\n');
+  const priceOnly = await plan(current, 'sku,brand,model,size,price\nS1,Michelin,Primacy 4,205/55 R16 91V,8500\n');
+  const [t] = priceOnly.items;
+  assert.deepEqual([t.price, t.mrp, t.stock, t.type, t.vehicleType, t.notes], [8500, 9800, 4, 'Touring', 'Sedan', 'shelf B']);
+  assert.equal(priceOnly.summary.updated, 1);
+  // An empty cell in a column that is present does clear the value.
+  const cleared = await plan(current, 'sku,brand,model,size,price,notes\nS1,Michelin,Primacy 4,205/55 R16 91V,8990,\n');
+  assert.equal(cleared.items[0].notes, null);
+  // A price raised above the old MRP lifts the MRP with it rather than failing.
+  assert.equal((await plan(current, 'sku,brand,model,size,price\nS1,Michelin,Primacy 4,205/55 R16 91V,9900\n')).items[0].mrp, 9900);
+  // Replace takes the file as the whole truth.
+  assert.equal((await plan(current, 'sku,brand,model,size,price\nS1,Michelin,Primacy 4,205/55 R16 91V,8500\n', { mode: 'replace' })).items[0].type, null);
+});
+
 test('replace makes the inventory match the file', async () => {
   const { items: current } = await plan([], CSV);
   const { summary, items } = await plan(current, `brand,model,size,price\nCEAT,Milaze X3,175/65 R14,3100\n`, { mode: 'replace' });
