@@ -5,7 +5,7 @@ import { emptyQuery, formatService, formatSize, formatWheelSize, search } from '
 const PAGE_SIZE = 50;
 const $ = (id) => document.getElementById(id);
 
-const state = { kind: 'tyres', items: [], display: { currency: 'INR', locale: 'en-IN' }, updatedAt: null, page: 1, editing: null, preview: null };
+const state = { authMode: 'password', kind: 'tyres', items: [], display: { currency: 'INR', locale: 'en-IN' }, updatedAt: null, page: 1, editing: null, preview: null };
 
 const money = (n) => new Intl.NumberFormat(state.display.locale, { style: 'currency', currency: state.display.currency, maximumFractionDigits: 2 }).format(n);
 const when = (iso) => (iso ? new Date(iso).toLocaleString(state.display.locale, { dateStyle: 'medium', timeStyle: 'short' }) : '');
@@ -135,11 +135,17 @@ async function api(path, { method = 'GET', json, body, headers = {} } = {}) {
     res = await fetch(`/api/admin${path}`, {
       method,
       credentials: 'same-origin',
-      headers: { 'X-TyreGuru-Admin': '1', ...(json ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      redirect: 'manual',
+      headers: { 'X-TyreGuru-Admin': '1', 'X-Requested-With': 'XMLHttpRequest', ...(json ? { 'Content-Type': 'application/json' } : {}), ...headers },
       body: json ? JSON.stringify(json) : body,
     });
   } catch {
     throw new ApiError(0, { error: { message: 'Could not reach the server. Check the connection and try again.' } });
+  }
+  // Behind Google sign-in an expired session shows up as a redirect or a bare 401: reload to renew it.
+  if (res.type === 'opaqueredirect' || (res.status === 401 && state.authMode === 'iap')) {
+    location.reload();
+    throw new ApiError(401, { error: { message: 'Your sign-in has expired. Reloading…' } });
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (res.status === 401 && path !== '/login') showLogin();
@@ -187,7 +193,10 @@ function showLogin() {
 
 async function showApp(session) {
   state.display = session.display ?? state.display;
+  state.authMode = session.authMode ?? 'password';
   $('who').textContent = session.username;
+  // With Google sign-in there is no separate admin session to end.
+  $('logout').hidden = state.authMode === 'iap';
   $('login-view').hidden = true;
   $('app-view').hidden = false;
   await loadInventory();
@@ -457,6 +466,11 @@ for (const button of document.querySelectorAll('[data-close]')) button.addEventL
 try {
   await showApp(await api('/session'));
 } catch (err) {
-  if (err.status !== 401) toast(err.message, true);
-  showLogin();
+  if (err.code === 'not_admin') {
+    $('denied-message').textContent = err.message;
+    $('denied-view').hidden = false;
+  } else {
+    if (err.status !== 401) toast(err.message, true);
+    showLogin();
+  }
 }

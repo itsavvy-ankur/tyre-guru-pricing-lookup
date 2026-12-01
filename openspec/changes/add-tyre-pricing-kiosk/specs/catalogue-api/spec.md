@@ -1,6 +1,6 @@
 ## Purpose
 
-Exposes the public tyre catalogue, search and suggestions as a read-only JSON API so that the web interface, the kiosk and any future native mobile app share one source of prices.
+Exposes the customer-facing catalogue, search and suggestions as a read-only JSON API so that the web interface, the kiosk and any future native mobile app share one source of prices. When deployed, the API sits behind the same Google sign-in as the rest of the service.
 
 ## ADDED Requirements
 

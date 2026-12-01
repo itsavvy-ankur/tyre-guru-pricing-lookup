@@ -8,6 +8,7 @@ import compression from 'compression';
 import express from 'express';
 import { SCHEMAS, search, suggest } from '../web/shared/search.js';
 import { LoginThrottle, checkCredentials, createSession, verifySession } from './auth.js';
+import { IAP_HEADER, createIapVerifier } from './iap.js';
 import { ImportError, mapRows, planImport, readRows, templateCsv, toCsv } from './import.js';
 import { harmonise } from './inventory.js';
 import { KINDS, KIND_BY_PATH } from './kinds.js';
@@ -92,7 +93,7 @@ function parseSearchQuery(q, kindId = 'tyre') {
   };
 }
 
-export function createApp({ repository, config }) {
+export function createApp({ repository, config, verifyIap }) {
   const app = express();
   app.disable('x-powered-by');
   // Cloud Run puts exactly one proxy in front of the container.
@@ -106,6 +107,17 @@ export function createApp({ repository, config }) {
     next();
   });
   app.use(compression());
+
+  // Behind Identity-Aware Proxy every request carries a signed statement of who the visitor is.
+  // Checking it here as well means a misconfigured, publicly reachable service still serves nothing.
+  const iap = config.authMode === 'iap';
+  if (iap) {
+    verifyIap ??= createIapVerifier({ audience: config.iapAudience });
+    app.use(async (req, res, next) => {
+      req.visitor = await verifyIap(req.headers[IAP_HEADER]);
+      next(req.visitor ? undefined : new HttpError(401, 'unauthenticated', 'Sign in with your Google account to continue'));
+    });
+  }
 
   // ---- Public API -------------------------------------------------------
 
@@ -175,40 +187,52 @@ export function createApp({ repository, config }) {
   });
   admin.use(express.json({ limit: '100kb' }));
 
-  const cookieOptions = { httpOnly: true, sameSite: 'strict', secure: config.production, path: '/api/admin' };
+  if (iap) {
+    // Google has already signed the visitor in; only listed admins may manage the inventory.
+    admin.use((req, res, next) => {
+      const { email } = req.visitor;
+      if (!config.adminEmails.has(email)) {
+        return next(new HttpError(403, 'not_admin', `${email} is not an inventory admin. Ask the showroom owner to add this account.`));
+      }
+      req.admin = { username: email, expiresAt: null };
+      next();
+    });
+  } else {
+    const cookieOptions = { httpOnly: true, sameSite: 'strict', secure: config.production, path: '/api/admin' };
 
-  admin.post('/login', async (req, res) => {
-    const key = req.ip ?? 'unknown';
-    const wait = throttle.retryAfter(key);
-    if (wait) {
-      res.set('Retry-After', String(wait));
-      throw new HttpError(429, 'too_many_attempts', `Too many failed sign-in attempts. Try again in ${Math.ceil(wait / 60)} minute(s).`);
-    }
-    const username = await checkCredentials(config.adminUsers, req.body?.username, req.body?.password);
-    if (!username) {
-      throttle.fail(key);
-      throw new HttpError(401, 'invalid_credentials', 'Incorrect username or password');
-    }
-    throttle.succeed(key);
-    res.cookie(COOKIE, createSession(username, config.sessionSecret, config.sessionTtlMs), { ...cookieOptions, maxAge: config.sessionTtlMs });
-    res.json({ username });
-  });
+    admin.post('/login', async (req, res) => {
+      const key = req.ip ?? 'unknown';
+      const wait = throttle.retryAfter(key);
+      if (wait) {
+        res.set('Retry-After', String(wait));
+        throw new HttpError(429, 'too_many_attempts', `Too many failed sign-in attempts. Try again in ${Math.ceil(wait / 60)} minute(s).`);
+      }
+      const username = await checkCredentials(config.adminUsers, req.body?.username, req.body?.password);
+      if (!username) {
+        throttle.fail(key);
+        throw new HttpError(401, 'invalid_credentials', 'Incorrect username or password');
+      }
+      throttle.succeed(key);
+      res.cookie(COOKIE, createSession(username, config.sessionSecret, config.sessionTtlMs), { ...cookieOptions, maxAge: config.sessionTtlMs });
+      res.json({ username });
+    });
 
-  admin.post('/logout', (req, res) => {
-    res.clearCookie(COOKIE, cookieOptions);
-    res.json({ ok: true });
-  });
+    admin.post('/logout', (req, res) => {
+      res.clearCookie(COOKIE, cookieOptions);
+      res.json({ ok: true });
+    });
 
-  admin.use((req, res, next) => {
-    const session = verifySession(readCookie(req, COOKIE), config.sessionSecret);
-    // A session for an account that has since been removed from ADMIN_USERS is no longer valid.
-    if (!session || !config.adminUsers.has(session.username)) return next(new HttpError(401, 'unauthenticated', 'Sign in to continue'));
-    req.admin = session;
-    next();
-  });
+    admin.use((req, res, next) => {
+      const session = verifySession(readCookie(req, COOKIE), config.sessionSecret);
+      // A session for an account that has since been removed from ADMIN_USERS is no longer valid.
+      if (!session || !config.adminUsers.has(session.username)) return next(new HttpError(401, 'unauthenticated', 'Sign in to continue'));
+      req.admin = session;
+      next();
+    });
+  }
 
   admin.get('/session', (req, res) => {
-    res.json({ username: req.admin.username, expiresAt: req.admin.expiresAt, display: config.display });
+    res.json({ username: req.admin.username, expiresAt: req.admin.expiresAt, authMode: config.authMode, display: config.display });
   });
 
   // Everything below is addressed per catalogue: /api/admin/tyres, /alloys or /services.

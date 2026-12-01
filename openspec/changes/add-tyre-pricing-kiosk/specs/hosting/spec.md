@@ -23,18 +23,29 @@ The deployed system SHALL keep its data in storage that has no fixed monthly cha
 - **THEN** storage is consulted at most once per refresh interval per instance
 
 ### Requirement: Single deployable unit
-The web interface and the API SHALL be served by one deployable unit from one origin, with no separate load balancer, database server or always-on component required.
+The web interface and the API SHALL be served by one deployable unit from one origin, with no separate load balancer, database server or always-on component required, including for sign-in.
 
 #### Scenario: Deploying
 - **WHEN** an operator runs the documented deployment command against a Google Cloud project
-- **THEN** one service serves the customer interface, the admin interface and the API over HTTPS
+- **THEN** one service serves the customer interface, the admin interface and the API over HTTPS, behind Google sign-in
 
-### Requirement: Secrets outside the image
-Admin credentials and the session signing secret SHALL be supplied at run time from a secret store and SHALL NOT be present in the source repository or the container image.
+### Requirement: No credentials in the image
+The source repository and the container image SHALL NOT contain any password, password hash or signing secret used by a deployed instance. A deployment that uses Google sign-in SHALL need no stored secrets at all.
 
 #### Scenario: Inspecting the image
 - **WHEN** the container image or repository is inspected
-- **THEN** it contains no password hash or signing secret used by a deployed instance
+- **THEN** it contains no credential used by a deployed instance
+
+### Requirement: Access managed by the operator
+The operator SHALL be able to allow and remove Google accounts, and to change which of them are inventory admins, by re-running the deployment or a single command, without changing code.
+
+#### Scenario: Adding a staff member
+- **WHEN** the operator adds an email address to the allowed list and redeploys
+- **THEN** that account can sign in and open the finder
+
+#### Scenario: Removing an admin
+- **WHEN** the operator removes an email address from the admin list and redeploys
+- **THEN** that account can no longer change the inventory
 
 ### Requirement: Local run
 The complete system SHALL run on a developer machine with a single command and no Google Cloud account, storing inventory in a local file, and SHALL be loadable with sample data.

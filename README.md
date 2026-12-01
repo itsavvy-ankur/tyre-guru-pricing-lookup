@@ -1,7 +1,8 @@
 # Tyrex by TyreGuru: tyre, alloy and service pricing lookup
 
-A touch-friendly finder for tyres, alloy wheels and tyre services on the showroom kiosk, customers' phones and desktop browsers, with a
-password-protected admin area for maintaining the price list. Built to run on Google Cloud for close
+A touch-friendly finder for tyres, alloy wheels and tyre services on the showroom kiosk, customers' phones and desktop browsers, with an
+admin area for maintaining the price list. When deployed, everything sits behind Google sign-in and
+only the Google accounts you list can open it. Built to run on Google Cloud for close
 to nothing, and to run identically on a laptop.
 
 - **Customers** search tyres by brand, size, tyre type, vehicle, price and more, with autocomplete
@@ -12,7 +13,8 @@ to nothing, and to run identically on a laptop.
   their prices, filterable by service type.
 - **Staff** upload each catalogue as CSV or Excel, preview exactly what will change, and edit
   individual entries.
-- **One container** serves the UI and the API. The inventory is one JSON object in Cloud Storage.
+- **One container** serves the UI and the API on Cloud Run, behind Identity-Aware Proxy. The inventory
+  is one JSON object in Cloud Storage.
 
 Requirements, design decisions and the task list are in [`openspec/`](openspec/changes/add-tyre-pricing-kiosk/).
 
@@ -36,8 +38,8 @@ The sample data (235 tyres, 115 alloy wheels, 16 services) uses real tyre lines 
 the **wheel designs, every price and every stock level are invented**; replace them through the admin
 upload. `npm run seed -- --force` restores the sample data at any time.
 
-The development sign-in exists only when `NODE_ENV` is not `production`. A production instance refuses
-to start without real accounts (see [Admin accounts](#admin-accounts)).
+Locally the finder is open and the admin area uses that development password, so nothing needs a
+Google account. The deployed service works differently: see [Sign-in](#sign-in).
 
 ### Tests
 
@@ -45,7 +47,7 @@ to start without real accounts (see [Admin accounts](#admin-accounts)).
 npm test
 ```
 
-64 tests covering search, validation, import, storage, authentication and the HTTP API for all three
+72 tests covering search, validation, import, storage, authentication and the HTTP API for all three
 catalogues. They need no
 network. One of them exercises the Cloud Storage backend and is skipped unless an emulator is running:
 
@@ -65,8 +67,9 @@ docker build -t tyre-pricing-lookup .
 docker run --rm -p 8080:8080 -e NODE_ENV=development -v "$PWD/.data:/app/.data" tyre-pricing-lookup
 ```
 
-`NODE_ENV=development` enables the development sign-in. Leave it out to test production behaviour, in
-which case you must pass `ADMIN_USERS` and `SESSION_SECRET`.
+`NODE_ENV=development` enables the development sign-in. Without it the container expects production
+settings: either the Google sign-in settings the deploy script supplies, or `ADMIN_USERS` and
+`SESSION_SECRET` for password sign-in.
 
 ## Using the admin area
 
@@ -141,7 +144,9 @@ Customers' screens pick up changes within about two minutes without anyone touch
 
 ## Kiosk setup
 
-Open the finder with `?kiosk=1`. That turns on:
+Sign the kiosk's browser in to a Google account that is on the allowed list (a dedicated showroom
+account is best, and it does not need to be an admin). Then open the finder with `?kiosk=1`. That
+turns on:
 
 - automatic reset to the tyre finder, with every filter cleared, after 90 seconds without a touch
   (change with `&idle=120`),
@@ -155,44 +160,82 @@ chromium --kiosk --noerrdialogs --disable-pinch --overscroll-history-navigation=
   "https://YOUR-SERVICE-URL/?kiosk=1"
 ```
 
-Do not use incognito or guest mode: the kiosk keeps the last price list in browser storage so it can
-start and keep working when the network is down. When it is offline it says so and shows the time of
+Do not use incognito or guest mode: the kiosk needs to stay signed in to its Google account, and it
+keeps the last price list in browser storage so it can start and keep working when the network is down.
+If its Google sign-in ever lapses it keeps showing the last prices with a notice and tries to renew by
+itself; if that needs a password, someone has to sign it in again. When it is offline it says so and shows the time of
 the prices it has.
 
-On phones the same address works in any browser and can be added to the home screen as an app.
+On phones the same address works in any browser, for allowed accounts, and can be added to the home
+screen as an app.
 
 ## Deploy to Google Cloud
 
-Prerequisites: a Google Cloud project with billing enabled, the `gcloud` CLI signed in
-(`gcloud auth login`), and Node.js (used once to hash the first admin password).
+Prerequisites: a Google Cloud project with billing enabled and the `gcloud` CLI signed in
+(`gcloud auth login`) as an owner of the project.
 
 ```sh
-PROJECT_ID=your-project-id ./deploy/deploy.sh
+PROJECT_ID=your-project-id \
+IAP_USERS=kiosk.showroom@gmail.com,staff.member@gmail.com \
+ADMIN_EMAILS=owner@gmail.com \
+./deploy/deploy.sh
 ```
 
-The script is safe to re-run; run it again to ship a new version. It:
+Both lists default to the account running the script. The script is safe to re-run; run it again to
+ship a new version or to change who has access. It:
 
-1. enables the Cloud Run, Cloud Build, Artifact Registry, Secret Manager and Cloud Storage APIs,
+1. enables the Cloud Run, Cloud Build, Artifact Registry, Identity-Aware Proxy and Cloud Storage APIs,
 2. creates a private, versioned bucket for the inventory (20 old versions kept),
-3. creates a service account that can touch only that bucket and two secrets,
-4. generates a session secret and asks you for the first admin's username and password,
-5. builds the container and deploys it to Cloud Run (scale to zero, at most 2 instances, 256 MiB),
-6. prints the addresses for the tyre finder, the kiosk and the admin area.
+3. creates a service account that can touch only that bucket,
+4. builds the container and deploys it to Cloud Run behind Identity-Aware Proxy (scale to zero, at most
+   2 instances, 256 MiB, no public access),
+5. grants each listed account access through IAP,
+6. prints the addresses for the finder, the kiosk and the admin area.
 
-The deployed inventory starts empty: sign in to the admin area and upload a file for each catalogue
-you want customers to see.
+On a brand-new project the first build can be refused while permissions settle; the script waits and
+retries. The deployed inventory starts empty: sign in to the admin area and upload a file for each
+catalogue you want to offer.
 
-> The script has been syntax-checked and linted, and the container has been run in production mode
-> against a Cloud Storage emulator, but **it has not yet been run against a real project**. Expect to
-> watch the first run.
+### Sign-in
+
+Nothing is served to anyone who has not signed in with an allowed Google account, not even the finder.
+
+| List | Who | Can do |
+| --- | --- | --- |
+| `IAP_USERS` | Staff, and the account the kiosk is signed in to | Open the finder |
+| `ADMIN_EMAILS` | Owners and whoever maintains prices | Open the finder and manage the inventory |
+
+Admins are given finder access automatically, so they only need to be in `ADMIN_EMAILS`. There are no
+passwords to manage: Google handles sign-in, and each change records the email of the admin who made it.
+
+**One-time console step for Gmail accounts.** Accounts outside the project's organization (which
+includes every `@gmail.com` address) need an OAuth client that Google only lets you create in the
+console. Open **Security > Identity-Aware Proxy** in the Google Cloud console, select the service, and
+allow access for users outside the organization, choosing **Auto generate credentials**. The consent
+screen must be of type External. Until this is done, Gmail accounts are refused even when listed.
+
+To add or remove someone later, re-run the script with the new lists, or for a single account:
+
+```sh
+gcloud iap web add-iam-policy-binding --resource-type cloud-run --service tyre-pricing-lookup \
+  --region asia-south1 --member user:someone@gmail.com --role roles/iap.httpsResourceAccessor
+gcloud iap web remove-iam-policy-binding --resource-type cloud-run --service tyre-pricing-lookup \
+  --region asia-south1 --member user:someone@gmail.com --role roles/iap.httpsResourceAccessor
+```
+
+Re-running the script adds accounts but never removes them; use the second command to take someone
+off. Changing who is an admin always means re-running the script with a new `ADMIN_EMAILS`.
+
+The service also checks Google's signed proof of identity on every request itself, so if the sign-in
+layer were ever switched off by mistake the service would refuse everything rather than become public.
 
 ### What it costs
 
 | Resource | Use | Always-free allowance |
 | --- | --- | --- |
 | Cloud Run | Scales to zero. A catalogue request takes a few milliseconds of CPU. | 2 million requests, 180,000 vCPU-seconds and 360,000 GiB-seconds a month |
+| Identity-Aware Proxy | Google sign-in in front of the service | No charge when enabled directly on Cloud Run |
 | Cloud Storage | One object of well under 1 MB, plus 20 old versions | 5 GB a month, but only in `us-east1`, `us-west1` and `us-central1` |
-| Secret Manager | 2 secrets | 6 active secret versions |
 | Artifact Registry | 3 images of roughly 60 MB compressed | 0.5 GB |
 | Cloud Build | A two-minute build per deploy | 2,500 build-minutes a month |
 
@@ -204,20 +247,6 @@ exchange for a slower background price refresh (customers never wait on it).
 Free allowances and prices change. Check the [Cloud Run](https://cloud.google.com/run/pricing) and
 [Cloud Storage](https://cloud.google.com/storage/pricing) pricing pages, and set a
 [budget alert](https://cloud.google.com/billing/docs/how-to/budgets) of a few dollars on the project.
-
-### Admin accounts
-
-Accounts live in the `tyre-admin-users` secret as comma-separated `username:hash` pairs.
-
-```sh
-npm run hash-password -- asha                      # prompts for a password, prints  asha:scrypt$...
-gcloud secrets versions access latest --secret tyre-admin-users          # current accounts
-printf '%s' 'owner:scrypt$...,asha:scrypt$...' | gcloud secrets versions add tyre-admin-users --data-file=-
-gcloud run services update tyre-pricing-lookup --region asia-south1 --update-secrets ADMIN_USERS=tyre-admin-users:latest
-```
-
-Removing someone from the secret and redeploying ends their access, including any session they still
-have open. Rotating `tyre-session-secret` signs everyone out.
 
 ### Undoing a bad upload
 
@@ -246,8 +275,11 @@ gcloud run services update-traffic tyre-pricing-lookup --region asia-south1 --to
 | `DATA_FILE` | `.data/inventory.json` | Inventory file when `STORAGE=file` |
 | `GCS_BUCKET` | | Bucket when `STORAGE=gcs` |
 | `GCS_ACCESS_TOKEN` | | Only for using a real bucket from a laptop: `$(gcloud auth print-access-token)` |
-| `ADMIN_USERS` | development account | `username:hash` pairs; required in production |
-| `SESSION_SECRET` | development value | 32+ random characters; required in production |
+| `AUTH_MODE` | `password` | `password` (local) or `iap` (deployed, behind Identity-Aware Proxy) |
+| `IAP_AUDIENCE` | | With `iap`: `/projects/NUMBER/locations/REGION/services/NAME`, set by the deploy script |
+| `ADMIN_EMAILS` | | With `iap`: comma-separated emails of inventory admins |
+| `ADMIN_USERS` | development account | With `password`: `username:hash` pairs from `npm run hash-password`; required in production |
+| `SESSION_SECRET` | development value | With `password`: 32+ random characters; required in production |
 | `CURRENCY`, `LOCALE` | `INR`, `en-IN` | Price formatting |
 | `SHOWROOM_NAME` | `Tyrex by TyreGuru` | Page title |
 | `PRICE_NOTE` | "Prices are per tyre. Please confirm..." | Footer note, e.g. to say whether GST and fitting are included |
@@ -255,6 +287,8 @@ gcloud run services update-traffic tyre-pricing-lookup --region asia-south1 --to
 ## API for other clients
 
 The same catalogue is available to a native mobile app or any other client. All responses are JSON.
+On the deployed service these sit behind Google sign-in like everything else, so a client must
+authenticate through Identity-Aware Proxy.
 
 | Operation | Purpose |
 | --- | --- |
@@ -286,5 +320,6 @@ openspec/          Requirements, design and tasks
 
 - Matching alloy wheels or tyres to a car by registration or model. Fitment is confirmed by staff.
 - Service booking, ordering, payments and customer accounts.
-- Google sign-in for admins (accounts are username and password).
+- A public, no-sign-in finder for customers' own phones. The deployment is private by choice; a
+  separate public service from the same image is the way to add one.
 - A custom domain. The service is reachable on its `run.app` address; Firebase Hosting can front it for free.

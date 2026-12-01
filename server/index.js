@@ -19,6 +19,7 @@ const app = createApp({ repository, config });
 const server = app.listen(config.port, () => {
   const where = config.storage === 'gcs' ? `gs://${config.gcsBucket}/${config.gcsObject}` : config.dataFile;
   console.log(`Tyre pricing lookup listening on http://localhost:${config.port} (storage: ${where})`);
+  if (config.authMode === 'iap') console.log(`Identity-Aware Proxy mode: ${config.adminEmails.size} inventory admin(s), audience ${config.iapAudience}`);
   if (config.usingDevCredentials) console.warn('WARNING: using the built-in development admin account (admin / tyrex-admin). Set ADMIN_USERS before deploying.');
 });
 

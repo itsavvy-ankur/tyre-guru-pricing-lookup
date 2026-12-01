@@ -11,7 +11,8 @@ Customers walking into the Tyrex by TyreGuru showroom have no self-service way t
 - Add a services menu: tyre fitting, puncture repair, wheel alignment, balancing and similar, each with its price.
 - Add a kiosk mode for the showroom screen: large touch targets, automatic reset after inactivity, no way to navigate out of the app, and continued operation through short network outages.
 - Add one responsive, installable web UI that serves kiosk screens, desktop browsers and phones, plus a public JSON API so a native mobile app can use the same catalogue.
-- Add a password-protected admin area where staff upload tyres, alloy wheels and services as CSV or Excel files (validated and previewed before they are applied) and add, edit or remove individual entries.
+- Put the whole deployment behind Google sign-in (Identity-Aware Proxy), open only to a list of allowed Google accounts including personal Gmail accounts, with a shorter list of inventory admins.
+- Add an admin area where staff upload tyres, alloy wheels and services as CSV or Excel files (validated and previewed before they are applied) and add, edit or remove individual entries.
 - Add a hosting setup for Google Cloud that scales to zero and stays within always-free quotas at showroom traffic levels, and that runs identically on a laptop for testing before deployment.
 
 Out of scope for this change: matching alloy wheels to a specific car model, service booking, online ordering or payment, customer accounts, vehicle registration lookup, and multi-branch inventories.
@@ -25,7 +26,7 @@ Out of scope for this change: matching alloy wheels to a specific car model, ser
 - `service-menu`: The list of showroom services with prices that customers can browse and filter.
 - `kiosk-experience`: Behaviour of the customer UI across kiosk screens, browsers and phones, including kiosk mode, idle reset and offline tolerance.
 - `catalogue-api`: Public read-only API that exposes the three catalogues, search and suggestions to any client.
-- `admin-access`: Authentication and session protection for the admin area.
+- `admin-access`: Who may reach the deployment at all, who may manage the inventory, and how identity is verified.
 - `inventory-management`: Batch upload, single-item editing, export and safety guarantees for the tyre, alloy wheel and service catalogues.
 - `hosting`: Deployment, cost and local-run constraints for the system.
 
@@ -36,6 +37,7 @@ None. This is the first change in the repository.
 ## Impact
 
 - New Node.js service (HTTP API plus static web UI) packaged as one container.
-- New Google Cloud resources: one Cloud Run service, one Cloud Storage bucket, two Secret Manager secrets, one Artifact Registry repository.
+- New Google Cloud resources: one Cloud Run service with Identity-Aware Proxy enabled, one Cloud Storage bucket, one Artifact Registry repository. No secrets are stored.
+- Customers can no longer open the finder on their own phones unless their Google account is on the allowed list; the kiosk browser must be signed in to an allowed account.
 - New runtime dependencies: `express`, `compression`, `csv-parse`, `read-excel-file`. Cloud Storage is reached through its JSON API directly, with no SDK.
 - Staff process change: the price list is maintained through the admin area instead of being shared as a spreadsheet.

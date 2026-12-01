@@ -74,16 +74,30 @@ Kiosk mode is the same page with `?kiosk=1` (optionally `&idle=<seconds>`), whic
 
 "Mobile apps" is met by the installable responsive web app plus the public JSON API. A store-distributed native app is not built in this change.
 
-### 5. Admin authentication: password accounts and a signed session cookie
+### 5. Access: Identity-Aware Proxy in front of everything
 
-Admin accounts are configured as `ADMIN_USERS` (`username:scrypt-hash` pairs) from Secret Manager. Sign-in verifies with scrypt in constant time and issues an HMAC-SHA256 signed cookie carrying username and expiry: `HttpOnly`, `SameSite=Strict`, `Secure` in production, scoped to `/api/admin`, eight-hour lifetime. Sessions are stateless, so they survive scale-to-zero and work across instances. State-changing admin requests must also carry a custom header, which browsers will not send cross-site without a CORS preflight that the service never approves.
+The Cloud Run service is deployed with `--no-allow-unauthenticated --iap`. IAP is built into Cloud Run, needs no load balancer and has no charge. It signs every visitor in with Google and admits only accounts holding `roles/iap.httpsResourceAccessor` on the service. This was the owner's choice over a split design (public finder plus protected admin): prices are not public.
 
-Sign-in throttling is per instance and in memory (5 failures per address per 15 minutes). With at most two instances the effective limit is at worst doubled, which is acceptable for scrypt-protected passwords.
+Two lists, both plain email addresses set at deploy time:
 
-- *Alternative: Identity-Aware Proxy.* Requires an external HTTPS load balancer, which has a fixed monthly cost. Rejected.
-- *Alternative: Google Sign-In / Firebase Auth with an email allow-list.* Free and arguably better long-term, but needs OAuth consent-screen setup in the owner's Google account before anything can be tested. Deferred; the session layer is isolated in one module so it can be swapped.
+- `IAP_USERS`: may open the finder. Staff, and the account the kiosk browser is signed in to.
+- `ADMIN_EMAILS`: may also manage the inventory. The deploy script grants these finder access too.
 
-In production the service refuses to start without `ADMIN_USERS` and `SESSION_SECRET`. Outside production it falls back to a documented development account and logs a warning.
+The app does not simply trust that IAP is there. Every request must carry IAP's signed assertion (`x-goog-iap-jwt-assertion`), which the service verifies itself: ES256 signature against Google's published keys, issuer, expiry, and an audience equal to this exact service (`/projects/NUMBER/locations/REGION/services/NAME`). A request without a valid assertion gets 401 for every path, so a service accidentally made public still serves nothing. The unsigned `x-goog-authenticated-user-email` header is ignored. The verified email is the admin identity and is what "last changed by" records. Verification uses `node:crypto` directly; no library is added.
+
+In this mode there are no passwords, no session cookie and no secrets, so Secret Manager is not used. The custom-header check on state-changing admin requests stays as cross-site protection.
+
+Password sign-in (scrypt hashes, signed eight-hour cookie, sign-in throttling) remains as `AUTH_MODE=password`, the default, so the system runs locally with no Google setup. It is not what the deploy script ships.
+
+Consequences accepted with this choice:
+
+- Customers cannot use the finder on their own phones unless their account is added. The kiosk needs a showroom Google account signed in to its browser.
+- IAP sessions follow the Google login session. When one lapses, background requests get a 401 or a redirect; the page keeps the catalogue it has, shows a notice, and reloads itself when idle (at most every five minutes) so the browser passes through Google sign-in again.
+- The project is inside an organization, and Gmail accounts are outside it. IAP needs a custom OAuth client for outside users, which Google only lets you create from the console (an "Auto generate credentials" click). That one step is not scriptable.
+
+- *Alternative: split into a public finder service and an IAP-protected admin service.* Recommended originally because it keeps phone access; declined by the owner.
+- *Alternative: IAP on an external load balancer.* Same protection with a fixed monthly cost. Rejected.
+- *Alternative: Google Sign-In inside the app.* Needs an OAuth client, consent screen and session handling in our code, and leaves the static files public. Rejected.
 
 ### 6. Import pipeline
 
@@ -116,24 +130,26 @@ Services are a price list, not a booking system: they have no stock, may be free
 - [Cold start of 1 to 3 seconds after idle] → The service worker serves the shell and last catalogue immediately; only the background refresh waits.
 - [Whole-document writes mean a large upload and a single edit can collide] → Generation preconditions with retry; a collision is retried or reported, never lost.
 - [In-memory cache means an instance can serve data up to 30 seconds old after another instance writes] → Accepted; the instance that performed the write updates its own cache immediately, and the admin UI always reads fresh.
-- [Shared admin passwords are weaker than federated sign-in] → scrypt hashes, throttling, eight-hour sessions, secrets in Secret Manager; migration path to Google Sign-In noted above.
+- [A kiosk whose Google session ends needs a person to sign in again] → It keeps showing the last prices with a notice; use a dedicated showroom account that stays signed in on that device.
+- [Anyone on the allowed list can read all prices] → Intended; the list is short and operator-managed. Internal notes and stock quantities stay admin-only.
 - [A kiosk left offline for days shows stale prices] → An "offline, prices may be out of date" notice with the time of the last update; the footer always advises confirming with staff.
-- [Public catalogue endpoint lets a competitor download the price list] → Inherent to a public price lookup; stock quantities and internal notes are withheld.
 
 ## Migration Plan
 
 1. Run locally with file storage and sample data; run the automated tests.
 2. Run the container locally to confirm image parity.
-3. Run `deploy/deploy.sh` against the Google Cloud project: it enables APIs, creates the bucket (versioned), the secrets, the service account and the Cloud Run service.
+3. Run `deploy/deploy.sh` against the Google Cloud project: it enables APIs, creates the bucket (versioned) and the service account, deploys the Cloud Run service behind IAP and grants the listed accounts access.
+   Then, once per project, allow users outside the organization in the console (Security > Identity-Aware Proxy).
 4. Sign in to the admin area and upload the real inventory.
-5. Point the kiosk browser at `https://<service-url>/?kiosk=1`.
+5. Sign the kiosk browser in to an allowed Google account and point it at `https://<service-url>/?kiosk=1`.
 
 Rollback: redeploy the previous Cloud Run revision (`gcloud run services update-traffic`); restore a previous inventory with `gcloud storage cp gs://<bucket>/inventory.json#<generation> gs://<bucket>/inventory.json`.
 
 ## Verification status
 
 - Automated tests, the browser checks and the production container (against a Cloud Storage emulator) pass locally.
-- Not yet verified: the deployment script against a real project, and the storage backend against real Cloud Storage rather than the emulator.
+- Deployed to `tyrex-tyreguru-dev` (asia-south1). Verified there: every unauthenticated request is redirected to Google sign-in, a request with an ordinary Google identity token is refused by IAP, only the IAP service agent can invoke the service, and the service started in IAP mode with the expected audience. The storage code was exercised against the real bucket, including both precondition failures.
+- Not yet verified: a person signing in through IAP in a browser. That first sign-in is also the first time the service checks a real IAP assertion and reads the bucket as its own service account.
 
 ## Open Questions
 

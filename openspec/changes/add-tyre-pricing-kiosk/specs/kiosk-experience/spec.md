@@ -69,6 +69,17 @@ After it has loaded once, the customer interface SHALL keep working from the mos
 - **WHEN** the kiosk browser is restarted without a connection
 - **THEN** the interface opens and shows the last catalogue it received
 
+### Requirement: Sign-in expiry
+When the visitor's Google sign-in expires while the interface is open, the interface SHALL keep working from the catalogue it has, SHALL say that sign-in has expired, and SHALL renew the sign-in by itself when nobody is using it, without looping if renewal fails.
+
+#### Scenario: Kiosk sign-in lapses overnight
+- **WHEN** the kiosk's sign-in expires while it is idle and the Google account is still signed in to the browser
+- **THEN** the kiosk reloads itself, sign-in is renewed without anyone touching it, and prices refresh again
+
+#### Scenario: Renewal needs a person
+- **WHEN** sign-in cannot be renewed without someone entering a password
+- **THEN** the interface keeps showing the last prices with a notice, and tries again no more often than every five minutes
+
 ### Requirement: Installable on phones
 The customer interface SHALL be installable to a phone or tablet home screen and SHALL open full-screen when launched from there.
 

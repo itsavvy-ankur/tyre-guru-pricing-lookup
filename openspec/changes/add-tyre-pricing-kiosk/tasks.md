@@ -61,7 +61,15 @@
 - [x] 9.7 Add sample alloy wheels and services and seed all three catalogues, and verify `npm run seed` reports each
 - [x] 9.8 Update `README.md` with the alloy and service file formats and verify `openspec validate add-tyre-pricing-kiosk --strict` passes
 
+## 10. Google sign-in (Identity-Aware Proxy)
+
+- [x] 10.1 Verify IAP's signed assertion in the service (signature, issuer, audience, expiry) and verify forged, stale and misdirected assertions are refused in `test/iap.test.js`
+- [x] 10.2 Add `AUTH_MODE=iap` with an admin email list, refuse every request without a valid assertion, and verify visitor, non-admin and admin behaviour in `test/iap.test.js`
+- [x] 10.3 Make both interfaces handle an expired sign-in (notice, rate-limited self-reload) and the admin page handle a non-admin account, and verify the local browser checks still pass
+- [x] 10.4 Rewrite `deploy/deploy.sh` to deploy behind IAP with allowed and admin email lists and no secrets, and verify it passes `shellcheck`
+- [x] 10.5 Deploy to `tyrex-tyreguru-dev` and verify unauthenticated requests are redirected to Google sign-in, a non-IAP token is refused, and the service started in IAP mode
+- [ ] 10.6 Sign in through IAP in a browser with an allowed Gmail account and verify the finder and admin area load (needs the one-time console step for outside-organization users)
+
 ## Workflow follow-up
 
-- Deploy to Google Cloud with `deploy/deploy.sh` once local testing is accepted.
 - Archive this change with `openspec archive add-tyre-pricing-kiosk` after deployment, which creates the main specs under `openspec/specs/`.

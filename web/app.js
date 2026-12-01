@@ -85,6 +85,7 @@ const state = {
   loaded: false,
   offline: false,
   reloadPending: false,
+  signInNeeded: false,
   view: 'tyre',
   tabs: Object.fromEntries(Object.keys(VIEWS).map((kind) => [kind, freshTab(kind)])),
   suggestions: [],
@@ -168,8 +169,16 @@ function loadCached() {
 
 async function refreshCatalogue() {
   try {
-    const res = await fetch('/api/catalogue', { headers: state.etag ? { 'If-None-Match': state.etag } : {}, cache: 'no-store' });
-    if (res.status === 200) {
+    const res = await fetch('/api/catalogue', {
+      // The marker header lets a sign-in proxy answer 401 rather than redirect; "manual" exposes a redirect if it does anyway.
+      headers: { 'X-Requested-With': 'XMLHttpRequest', ...(state.etag ? { 'If-None-Match': state.etag } : {}) },
+      cache: 'no-store',
+      redirect: 'manual',
+    });
+    state.signInNeeded = res.status === 401 || res.type === 'opaqueredirect';
+    if (state.signInNeeded) {
+      // Keep showing the prices we have; a reload sends the browser through Google sign-in again.
+    } else if (res.status === 200) {
       const data = await res.json();
       const etag = res.headers.get('ETag');
       adoptCatalogue(data, etag);
@@ -447,7 +456,7 @@ function render() {
   el.q.placeholder = view().placeholder;
   el.q.setAttribute('aria-label', `Search ${view().label.toLowerCase()}`);
   if (!state.loaded) {
-    el.count.textContent = state.offline ? 'Prices are unavailable right now' : 'Loading…';
+    el.count.textContent = state.offline ? 'Prices are unavailable right now' : state.signInNeeded ? 'Please sign in again' : 'Loading…';
     showNotice(state.offline ? 'We could not reach the price list. Please ask our staff, or try again shortly.' : null);
     return;
   }
@@ -482,7 +491,8 @@ function render() {
   el.priceNote.textContent = state.display.priceNote;
   const when = state.updatedAt ? new Date(state.updatedAt).toLocaleString(state.display.locale, { dateStyle: 'medium', timeStyle: 'short' }) : null;
   el.updated.textContent = when ? `Prices updated ${when}` : '';
-  showNotice(state.offline ? `Offline. Showing the last prices we received${when ? ` (${when})` : ''}; they may be out of date.` : null);
+  const stale = `Showing the last prices we received${when ? ` (${when})` : ''}; they may be out of date.`;
+  showNotice(state.offline ? `Offline. ${stale}` : state.signInNeeded ? `Your sign-in has expired. ${stale} Reload the page to sign in again.` : null);
   if (state.display.showroom) document.title = `${view().label} | ${state.display.showroom}`;
 }
 
@@ -608,9 +618,23 @@ function armIdleTimer() {
   }, IDLE_MS);
 }
 
-/** A kiosk nobody is using reloads itself when a new version of the app has been deployed. */
+const REAUTH_KEY = 'tyreguru.reauth';
+
+/**
+ * Reloads the page when nobody is in the middle of something and a reload would help:
+ * a kiosk picks up a newly deployed version, and an expired Google sign-in is renewed
+ * (at most once every five minutes, so a sign-in that cannot be renewed does not loop).
+ */
 function maybeReload() {
-  if (KIOSK && state.reloadPending && !state.offline && isPristine() && !el.q.value) location.reload();
+  if (!isPristine() || el.q.value || state.offline) return;
+  if (state.signInNeeded) {
+    const last = Number(sessionStorage.getItem(REAUTH_KEY)) || 0;
+    if (Date.now() - last < 5 * 60_000) return;
+    sessionStorage.setItem(REAUTH_KEY, String(Date.now()));
+    location.reload();
+  } else if (KIOSK && state.reloadPending) {
+    location.reload();
+  }
 }
 
 // ---- Wiring ----------------------------------------------------------------

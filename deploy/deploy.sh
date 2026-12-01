@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
-# Deploys the tyre pricing lookup to Google Cloud Run with Cloud Storage for the inventory.
+# Deploys the pricing lookup to Google Cloud Run behind Identity-Aware Proxy (IAP), with the
+# inventory in Cloud Storage. Nothing is reachable without signing in with an allowed Google account.
 # Safe to run repeatedly: existing resources are reused, and each run ships a new revision.
 #
 #   PROJECT_ID=my-project ./deploy/deploy.sh
 #
-# Optional environment:
+# Who gets in (comma-separated email addresses; Gmail accounts are fine):
+#   IAP_USERS     may open the finder: staff, and the account the kiosk is signed in to
+#                 (default: the gcloud account running this script)
+#   ADMIN_EMAILS  may also manage the inventory; each is given finder access too
+#                 (default: the gcloud account running this script)
+#
+# Optional:
 #   REGION     Cloud Run and bucket region          (default asia-south1)
 #   SERVICE    Cloud Run service name               (default tyre-pricing-lookup)
 #   BUCKET     Inventory bucket name                (default <project>-tyre-inventory)
@@ -22,16 +29,24 @@ PRICE_NOTE="${PRICE_NOTE:-Prices are per tyre. Please confirm the final price an
 
 SA_NAME="tyre-pricing-run"
 SA_EMAIL="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
-SECRET_USERS="tyre-admin-users"
-SECRET_SESSION="tyre-session-secret"
 
 cd "$(dirname "$0")/.."
 gc() { gcloud --project "$PROJECT_ID" --quiet "$@"; }
 step() { printf '\n==> %s\n' "$*"; }
 
+DEPLOYER="$(gcloud config get-value account 2>/dev/null)"
+ADMIN_EMAILS="${ADMIN_EMAILS:-$DEPLOYER}"
+IAP_USERS="${IAP_USERS:-$DEPLOYER}"
+[ -n "$ADMIN_EMAILS" ] || { echo "Set ADMIN_EMAILS (no gcloud account is active)." >&2; exit 1; }
+# Admins need to get through the front door as well: the allowed list is the union of both.
+ALLOWED="$(printf '%s,%s' "$IAP_USERS" "$ADMIN_EMAILS" | tr ',' '\n' | tr '[:upper:]' '[:lower:]' | sed 's/[[:space:]]//g' | grep . | sort -u)"
+
+PROJECT_NUMBER="$(gc projects describe "$PROJECT_ID" --format 'value(projectNumber)')"
+IAP_AUDIENCE="/projects/${PROJECT_NUMBER}/locations/${REGION}/services/${SERVICE}"
+
 step "Enabling APIs"
 gc services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
-  secretmanager.googleapis.com storage.googleapis.com
+  iap.googleapis.com storage.googleapis.com cloudresourcemanager.googleapis.com
 
 step "Inventory bucket gs://${BUCKET}"
 if ! gc storage buckets describe "gs://${BUCKET}" >/dev/null 2>&1; then
@@ -40,7 +55,8 @@ if ! gc storage buckets describe "gs://${BUCKET}" >/dev/null 2>&1; then
 fi
 # Object versioning is the undo for a bad upload; keep the 20 most recent old versions.
 lifecycle="$(mktemp)"
-trap 'rm -f "$lifecycle"' EXIT
+policy="$(mktemp)"
+trap 'rm -f "$lifecycle" "$policy"' EXIT
 cat > "$lifecycle" <<'JSON'
 { "rule": [ { "action": { "type": "Delete" }, "condition": { "numNewerVersions": 20 } } ] }
 JSON
@@ -54,54 +70,69 @@ fi
 gc storage buckets add-iam-policy-binding "gs://${BUCKET}" \
   --member "serviceAccount:${SA_EMAIL}" --role roles/storage.objectUser >/dev/null
 
-step "Secrets"
-if ! gc secrets describe "$SECRET_SESSION" >/dev/null 2>&1; then
-  openssl rand -base64 48 | tr -d '\n' | gc secrets create "$SECRET_SESSION" --replication-policy automatic --data-file=-
-fi
-if ! gc secrets describe "$SECRET_USERS" >/dev/null 2>&1; then
-  echo "No admin account exists yet. Choose the first admin's sign-in details."
-  read -r -p "Admin username: " admin_user
-  read -r -s -p "Admin password (10+ characters): " admin_password
-  echo
-  [ -d node_modules ] || npm ci --omit=dev >/dev/null
-  entry="$(node scripts/hash-password.js "$admin_user" "$admin_password")"
-  printf '%s' "$entry" | gc secrets create "$SECRET_USERS" --replication-policy automatic --data-file=-
-fi
-for secret in "$SECRET_USERS" "$SECRET_SESSION"; do
-  gc secrets add-iam-policy-binding "$secret" \
-    --member "serviceAccount:${SA_EMAIL}" --role roles/secretmanager.secretAccessor >/dev/null
+step "Building and deploying ${SERVICE} to Cloud Run (${REGION}) behind IAP"
+deploy() {
+  # "^|^" makes "|" the list delimiter so values may contain commas.
+  gc run deploy "$SERVICE" --source . --region "$REGION" \
+    --service-account "$SA_EMAIL" --no-allow-unauthenticated --iap \
+    --min-instances 0 --max-instances 2 --concurrency 80 \
+    --cpu 1 --memory 256Mi --timeout 60 --cpu-throttling \
+    --set-env-vars "^|^STORAGE=gcs|GCS_BUCKET=${BUCKET}|AUTH_MODE=iap|IAP_AUDIENCE=${IAP_AUDIENCE}|ADMIN_EMAILS=$(printf '%s' "$ADMIN_EMAILS" | tr -d '[:space:]')|CURRENCY=${CURRENCY}|LOCALE=${LOCALE}|SHOWROOM_NAME=${SHOWROOM_NAME}|PRICE_NOTE=${PRICE_NOTE}"
+}
+# On a brand-new project the build account's permissions can take a few minutes to take effect
+# after the APIs are first enabled, so the first build may be refused. Give it time and retry.
+for attempt in 1 2 3 4; do
+  if deploy; then break; fi
+  [ "$attempt" -lt 4 ] || { echo "Deployment failed after 4 attempts." >&2; exit 1; }
+  echo "Deployment attempt ${attempt} failed; retrying in 90 seconds..."
+  sleep 90
 done
 
-step "Building and deploying ${SERVICE} to Cloud Run (${REGION})"
-# "^|^" makes "|" the list delimiter so values may contain commas.
-gc run deploy "$SERVICE" --source . --region "$REGION" \
-  --service-account "$SA_EMAIL" --allow-unauthenticated \
-  --min-instances 0 --max-instances 2 --concurrency 80 \
-  --cpu 1 --memory 256Mi --timeout 60 --cpu-throttling \
-  --set-env-vars "^|^STORAGE=gcs|GCS_BUCKET=${BUCKET}|CURRENCY=${CURRENCY}|LOCALE=${LOCALE}|SHOWROOM_NAME=${SHOWROOM_NAME}|PRICE_NOTE=${PRICE_NOTE}" \
-  --set-secrets "ADMIN_USERS=${SECRET_USERS}:latest,SESSION_SECRET=${SECRET_SESSION}:latest"
+step "Letting IAP call the service"
+# IAP checks who the visitor is, then calls Cloud Run as its own service agent.
+gc beta services identity create --service iap.googleapis.com >/dev/null
+gc run services add-iam-policy-binding "$SERVICE" --region "$REGION" \
+  --member "serviceAccount:service-${PROJECT_NUMBER}@gcp-sa-iap.iam.gserviceaccount.com" \
+  --role roles/run.invoker >/dev/null
+
+step "Granting access through IAP"
+failed=""
+for email in $ALLOWED; do
+  if gc iap web add-iam-policy-binding --resource-type cloud-run --service "$SERVICE" --region "$REGION" \
+      --member "user:${email}" --role roles/iap.httpsResourceAccessor >/dev/null; then
+    echo "  allowed: ${email}"
+  else
+    failed="${failed} ${email}"
+  fi
+done
 
 step "Limiting stored container images"
 # Source deploys push images to this repository; keep only the three most recent.
-policy="$(mktemp)"
 cat > "$policy" <<'JSON'
 [
   { "name": "keep-recent", "action": { "type": "Keep" }, "mostRecentVersions": { "keepCount": 3 } },
   { "name": "delete-older", "action": { "type": "Delete" }, "condition": { "olderThan": "1d" } }
 ]
 JSON
-gc artifacts repositories set-cleanup-policies cloud-run-source-deploy --location "$REGION" --policy "$policy" --no-dry-run \
+gc artifacts repositories set-cleanup-policies cloud-run-source-deploy --location "$REGION" --policy "$policy" --no-dry-run >/dev/null \
   || echo "Could not set the image cleanup policy; old images can be removed by hand in Artifact Registry."
-rm -f "$policy"
 
 URL="$(gc run services describe "$SERVICE" --region "$REGION" --format 'value(status.url)')"
 cat <<DONE
 
-Deployed.
-  Finder:       ${URL}/
-  Kiosk:        ${URL}/?kiosk=1
-  Admin:        ${URL}/admin/
+Deployed behind Identity-Aware Proxy.
+  Finder:  ${URL}/
+  Kiosk:   ${URL}/?kiosk=1
+  Admin:   ${URL}/admin/
+
+  Inventory admins: ${ADMIN_EMAILS}
 
 The inventory starts empty: sign in to the admin area and upload a file for each of
 tyres, alloy wheels and services.
+
+If a Gmail account is told it has no access even though it is listed above, finish the one-time
+step that cannot be scripted: in the Google Cloud console open Security > Identity-Aware Proxy,
+select this service, and under "External identities" allow access for users outside the
+organization (choose "Auto generate credentials"). See README: Sign-in.
 DONE
+[ -z "$failed" ] || { echo "WARNING: could not grant access to:${failed}" >&2; exit 1; }
