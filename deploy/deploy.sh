@@ -130,9 +130,31 @@ Deployed behind Identity-Aware Proxy.
 The inventory starts empty: sign in to the admin area and upload a file for each of
 tyres, alloy wheels and services.
 
-If a Gmail account is told it has no access even though it is listed above, finish the one-time
-step that cannot be scripted: in the Google Cloud console open Security > Identity-Aware Proxy,
-select this service, and under "External identities" allow access for users outside the
-organization (choose "Auto generate credentials"). See README: Sign-in.
 DONE
+
+# Accounts outside the project's organization (every @gmail.com address) are only admitted when IAP
+# uses a custom OAuth client. Google offers no API to create one, so check and explain the console step.
+oauth_client() {
+  gc iap settings get "$@" --format 'value(accessSettings.oauthSettings.clientId)' 2>/dev/null || true
+}
+if [ -z "$(oauth_client --resource-type cloud-run --service "$SERVICE" --region "$REGION")" ] \
+    && [ -z "$(oauth_client)" ]; then
+  cat <<STEP
+
+ACTION NEEDED (once per project): IAP is still using Google's default sign-in client, which only
+admits accounts inside the project's organization. Gmail accounts will see "You don't have access"
+until a custom OAuth client is attached:
+
+  1. Open https://console.cloud.google.com/run/detail/${REGION}/${SERVICE}/security?project=${PROJECT_ID}
+  2. Under IAP click "Edit policy", then "Configure in IAP".
+  3. If asked, "Configure consent screen" with audience External. If the consent screen is already
+     Internal, change it at https://console.cloud.google.com/auth/audience?project=${PROJECT_ID}
+     ("Make external").
+  4. Choose "Custom OAuth", click "Auto generate credentials", then "Save".
+  5. On https://console.cloud.google.com/auth/audience?project=${PROJECT_ID}, either click
+     "Publish app" or add every allowed Gmail address under "Test users".
+
+Then re-run this script; this message disappears once the client is in place. See README: Sign-in.
+STEP
+fi
 [ -z "$failed" ] || { echo "WARNING: could not grant access to:${failed}" >&2; exit 1; }

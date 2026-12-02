@@ -209,10 +209,25 @@ Admins are given finder access automatically, so they only need to be in `ADMIN_
 passwords to manage: Google handles sign-in, and each change records the email of the admin who made it.
 
 **One-time console step for Gmail accounts.** Accounts outside the project's organization (which
-includes every `@gmail.com` address) need an OAuth client that Google only lets you create in the
-console. Open **Security > Identity-Aware Proxy** in the Google Cloud console, select the service, and
-allow access for users outside the organization, choosing **Auto generate credentials**. The consent
-screen must be of type External. Until this is done, Gmail accounts are refused even when listed.
+includes every `@gmail.com` address) are only let through when IAP uses a custom OAuth client, and
+Google only lets you create one in the console. Until it is done, listed Gmail accounts see Google's
+"You don't have access" page. The deploy script checks for the client and prints these steps if it is
+missing:
+
+1. In the Google Cloud console open **Cloud Run**, select the service, open **Security**, and under
+   **IAP** click **Edit policy**, then **Configure in IAP**.
+2. If asked, **Configure consent screen** with audience **External**. If the consent screen already
+   exists as Internal, switch it under **Google Auth Platform > Audience > Make external**.
+3. Choose **Custom OAuth**, click **Auto generate credentials**, then **Save**.
+4. Under **Google Auth Platform > Audience**, either **Publish app** or add every allowed Gmail address
+   as a **test user**. While the app is in Testing, only test users can sign in.
+
+To confirm it took effect:
+
+```sh
+gcloud iap settings get --resource-type cloud-run --service tyre-pricing-lookup --region asia-south1 \
+  --format 'value(accessSettings.oauthSettings.clientId)'      # prints a client ID once configured
+```
 
 To add or remove someone later, re-run the script with the new lists, or for a single account:
 
