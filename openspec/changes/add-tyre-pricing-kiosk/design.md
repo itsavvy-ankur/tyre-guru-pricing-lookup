@@ -119,7 +119,15 @@ Tyres, alloy wheels and services differ only in their fields, so each is describ
 
 Services are a price list, not a booking system: they have no stock, may be free, and may carry a "from" price and a charging unit ("per tyre", "per vehicle"). Alloy fitment is recorded as size, bolt pattern, offset and centre bore; matching wheels to a car model is left to staff, and the detail view says so.
 
-### 8. Assumptions made without confirmation
+### 8. Price grid as the default view
+
+Tyres and alloy wheels open as a grid: sizes down the side, brands across the top, the cheapest price in each cell. Showroom staff and customers think "what does my size cost from each brand", which a grid answers at a glance and a card list does not. The grid is rendered from the same search result as the cards, so search text and every filter apply to both. The grid's two button rows (rim size and tyre type; wheel size and bolt pattern) are single-choice shortcuts onto the existing facets.
+
+- 37 sizes across one screen do not fit, so rows are sizes (scroll down) and brands are columns (10 fit across a kiosk); choosing a rim size gives at most 8 rows, which fits a 1080p kiosk without scrolling.
+- The full filter panel is hidden in grid mode to give the grid the full width; "List" restores it.
+- Cells show the cheapest price only, not a range, to keep the grid scannable.
+
+### 9. Assumptions made without confirmation
 
 - Currency and locale default to INR and `en-IN`; both are environment settings.
 - Default region is `asia-south1` (Mumbai) for latency. Cloud Storage's always-free 5 GB applies only to `us-east1`, `us-west1` and `us-central1`; in Mumbai the bucket is billed, at well under one cent a month for this data. Deploying with `REGION=us-central1` makes storage strictly free at the cost of roughly 250 ms extra latency on the catalogue refresh, which the customer never waits on.

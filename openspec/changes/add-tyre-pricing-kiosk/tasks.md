@@ -70,6 +70,13 @@
 - [x] 10.5 Deploy to `tyrex-tyreguru-dev` and verify unauthenticated requests are redirected to Google sign-in, a non-IAP token is refused, and the service started in IAP mode
 - [ ] 10.6 Sign in through IAP in a browser with an allowed Gmail account and verify the finder and admin area load (needs the one-time console step for outside-organization users)
 
+## 11. Price grid
+
+- [x] 11.1 Add a price grid view (sizes as rows, brands as columns, cheapest price per cell, cheapest brand per size highlighted, drill-down to models) as the default for tyres, with a List option, and verify grid shape, highlighting and drill-down in `e2e/browser.mjs`
+- [x] 11.2 Enable the same grid for alloy wheels with wheel size and bolt pattern buttons, and verify alloy grid filtering and single-design drill-down in `e2e/browser.mjs`
+- [x] 11.3 Fit the grid without scrolling for one rim size on 1920x1080 and 1080x1920 kiosks, keep the size column fixed while brands scroll on phones, and verify each in `e2e/browser.mjs`
+- [x] 11.4 Deploy to `tyrex-tyreguru-dev` in `asia-south1` and verify the service starts and still refuses unauthenticated requests
+
 ## Workflow follow-up
 
 - Archive this change with `openspec archive add-tyre-pricing-kiosk` after deployment, which creates the main specs under `openspec/specs/`.

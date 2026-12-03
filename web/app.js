@@ -17,7 +17,8 @@ const el = {
   q: $('q'), qClear: $('q-clear'), suggestions: $('suggestions'), form: $('search-form'), home: $('home'), tabs: $('tabs'),
   filters: $('filters'), filtersOpen: $('filters-open'), filtersClose: $('filters-close'), filtersApply: $('filters-apply'),
   filtersBadge: $('filters-badge'), facets: $('facets'), count: $('count'), sort: $('sort'), chips: $('chips'),
-  grid: $('grid'), empty: $('empty'), emptyTitle: $('empty-title'), emptyClear: $('empty-clear'), more: $('more'), notice: $('notice'),
+  grid: $('grid'), modes: $('modes'), pricegrid: $('pricegrid'), pgRims: $('pg-rims'), pgTypes: $('pg-types'),
+  pgSummary: $('pg-summary'), pgTable: $('pg-table'), empty: $('empty'), emptyTitle: $('empty-title'), emptyClear: $('empty-clear'), more: $('more'), notice: $('notice'),
   priceNote: $('price-note'), updated: $('updated'), detail: $('detail'), topbar: document.querySelector('.topbar'),
 };
 
@@ -44,6 +45,18 @@ const VIEWS = {
     ],
     card: tyreCard,
     open: openTyre,
+    // Tyres open as a price grid (sizes down the side, brands across the top); "List" shows cards.
+    defaultMode: 'grid',
+    priceGrid: {
+      bars: [['rim', 'Rim size', 'All sizes', (v) => `${v}"`], ['type', 'Tyre type', 'All types', String]],
+      group: (t) => t.rim,
+      groupLabel: (rim) => `${rim}-inch`,
+      rowKey: (t) => `${t.rim}|${t.width}|${t.aspect ?? ''}`,
+      rowLabel: formatSize,
+      rowOrder: (t) => [t.rim, t.width, t.aspect ?? 0],
+      setOf: 4,
+      describe: (t) => [tyreTags(t), h('div', { class: 'tags' }, h('span', { class: 'tag' }, formatService(t)), stockLabel(t))],
+    },
   },
   alloy: {
     label: 'Alloy wheels',
@@ -62,6 +75,18 @@ const VIEWS = {
     ],
     card: alloyCard,
     open: openAlloy,
+    defaultMode: 'grid',
+    priceGrid: {
+      bars: [['diameter', 'Wheel size', 'All sizes', (v) => `${v}"`], ['pcd', 'Bolt pattern', 'All patterns', String]],
+      group: (a) => a.diameter,
+      groupLabel: (d) => `${d}-inch`,
+      rowKey: (a) => `${a.diameter}|${a.width ?? ''}`,
+      rowLabel: formatWheelSize,
+      rowOrder: (a) => [a.diameter, a.width ?? 0],
+      setOf: 4,
+      unit: 'wheel',
+      describe: (a) => [alloyTags(a), h('div', { class: 'tags' }, a.offset != null && h('span', { class: 'tag' }, `ET${a.offset}`), stockLabel(a))],
+    },
   },
   service: {
     label: 'Services',
@@ -74,7 +99,7 @@ const VIEWS = {
   },
 };
 
-const freshTab = (kind) => ({ query: emptyQuery(kind), priceBucket: null, buckets: [], shown: PAGE_SIZE });
+const freshTab = (kind) => ({ query: emptyQuery(kind), priceBucket: null, buckets: [], shown: PAGE_SIZE, mode: VIEWS[kind].defaultMode ?? 'list' });
 
 const state = {
   catalogue: { items: [], alloys: [], services: [] },
@@ -253,7 +278,9 @@ function closeOverlays() {
 /** Clears the current catalogue's search, or everything (and back to tyres) with all=true. */
 function reset({ all = false } = {}) {
   for (const kind of all ? Object.keys(VIEWS) : [state.view]) {
-    state.tabs[kind] = { ...freshTab(kind), buckets: state.tabs[kind].buckets };
+    // Clearing filters keeps the chosen view; starting again (logo, kiosk idle) restores the default.
+    const mode = all ? undefined : state.tabs[kind].mode;
+    state.tabs[kind] = { ...freshTab(kind), buckets: state.tabs[kind].buckets, ...(mode && { mode }) };
   }
   if (all) state.view = 'tyre';
   el.q.value = '';
@@ -275,7 +302,7 @@ function switchView(kind) {
 
 const tabPristine = (kind) => {
   const t = state.tabs[kind];
-  return isEmptyQuery(t.query) && t.priceBucket == null && t.query.sort === SCHEMAS[kind].defaultSort;
+  return isEmptyQuery(t.query) && t.priceBucket == null && t.query.sort === SCHEMAS[kind].defaultSort && t.mode === (VIEWS[kind].defaultMode ?? 'list');
 };
 
 function isPristine() {
@@ -375,10 +402,13 @@ function activeFilterChips() {
   const single = (key) => (filters[key]?.length === 1 ? filters[key][0] : null);
   const [w, a, r] = [single('width'), single('aspect'), single('rim')];
   const combined = state.view === 'tyre' && w != null && a != null && r != null;
-  if (combined) chips.push(chip(`${w}/${a} R${r}`, 'Size', () => (t.query.filters = { ...filters, width: [], aspect: [], rim: [] })));
+  if (combined && t.mode !== 'grid') chips.push(chip(`${w}/${a} R${r}`, 'Size', () => (t.query.filters = { ...filters, width: [], aspect: [], rim: [] })));
 
+  // In the price grid the rim/type (or wheel size/bolt pattern) buttons already show those choices.
+  const shownByGrid = t.mode === 'grid' && view().priceGrid ? view().priceGrid.bars.map(([key]) => key) : [];
   for (const facet of SCHEMAS[state.view].facets) {
     if (combined && ['width', 'aspect', 'rim'].includes(facet.key)) continue;
+    if (shownByGrid.includes(facet.key)) continue;
     for (const value of filters[facet.key] ?? []) {
       chips.push(chip(showValue(facet, value), facet.label, () => (t.query.filters = { ...filters, [facet.key]: filters[facet.key].filter((v) => v !== value) })));
     }
@@ -481,10 +511,21 @@ function render() {
 
   el.count.textContent = items.length === 0 ? `No ${noun}s listed yet` : `${plural(result.total, noun)}${isEmptyQuery(effectiveQuery()) ? '' : ' found'}`;
   el.filtersApply.textContent = `Show ${plural(result.total, noun)}`;
-  el.grid.replaceChildren(...result.items.slice(0, t.shown).map(view().card));
+
+  const modes = view().priceGrid ? [['grid', 'Price grid'], ['list', 'List']] : [];
+  el.modes.hidden = !modes.length;
+  el.modes.replaceChildren(...modes.map(([mode, label]) =>
+    h('button', { type: 'button', class: 'option', 'aria-pressed': String(t.mode === mode), onclick: () => update(() => (t.mode = mode)) }, label)));
+  const gridMode = modes.length > 0 && t.mode === 'grid';
+  document.body.classList.toggle('grid-mode', gridMode);
+  el.pricegrid.hidden = !gridMode || result.total === 0;
+  el.grid.hidden = gridMode;
+  if (gridMode) renderPriceGrid(result);
+  else el.grid.replaceChildren(...result.items.slice(0, t.shown).map(view().card));
+
   el.empty.hidden = result.total > 0 || items.length === 0;
   el.emptyTitle.textContent = `No ${noun}s match`;
-  el.more.hidden = result.total <= t.shown;
+  el.more.hidden = gridMode || result.total <= t.shown;
   if (!el.more.hidden) el.more.textContent = `Show more ${noun}s (${number(result.total - t.shown)} more)`;
   el.qClear.hidden = el.q.value === '';
 
@@ -494,6 +535,116 @@ function render() {
   const stale = `Showing the last prices we received${when ? ` (${when})` : ''}; they may be out of date.`;
   showNotice(state.offline ? `Offline. ${stale}` : state.signInNeeded ? `Your sign-in has expired. ${stale} Reload the page to sign in again.` : null);
   if (state.display.showroom) document.title = `${view().label} | ${state.display.showroom}`;
+}
+
+// ---- Rendering: tyre price grid --------------------------------------------
+
+/** Sets a facet to exactly one value, or clears it (value null). Used by the grid's single-choice buttons. */
+function chooseOnly(key, value) {
+  update(() => {
+    const { query } = tab();
+    query.filters = { ...query.filters, [key]: value == null ? [] : [value] };
+  });
+}
+
+function pgBar(node, label, allLabel, key, values, format) {
+  const chosen = tab().query.filters[key] ?? [];
+  const facet = facetOf(key);
+  node.replaceChildren(
+    h('span', { class: 'pg-bar-label' }, label),
+    h('button', { type: 'button', class: 'option', 'aria-pressed': String(chosen.length === 0), onclick: () => chooseOnly(key, null) }, allLabel),
+    ...values.map((v) => h('button', {
+      type: 'button', class: 'option', 'aria-pressed': String(chosen.length === 1 && v.selected),
+      'aria-label': `${facet.label} ${v.value}, ${plural(v.count, 'tyre')}`, onclick: () => chooseOnly(key, v.value),
+    }, format(v.value))));
+}
+
+/**
+ * Rows are sizes, columns are brands, and each cell shows the cheapest matching item.
+ * Works for any catalogue that defines `priceGrid` (tyres and alloy wheels).
+ */
+function renderPriceGrid(result) {
+  const grid = view().priceGrid;
+  const { noun } = view();
+  const [first, second] = grid.bars;
+  pgBar(el.pgRims, first[1], first[2], first[0], result.facets[first[0]], first[3]);
+  pgBar(el.pgTypes, second[1], second[2], second[0], result.facets[second[0]], second[3]);
+
+  const sizes = new Map();
+  const brands = new Map();
+  for (const item of result.items) {
+    const key = grid.rowKey(item);
+    if (!sizes.has(key)) sizes.set(key, { key, group: grid.group(item), order: grid.rowOrder(item), label: grid.rowLabel(item), cells: new Map(), count: 0 });
+    const size = sizes.get(key);
+    size.count++;
+    if (!size.cells.has(item.brand)) size.cells.set(item.brand, []);
+    size.cells.get(item.brand).push(item);
+    brands.set(item.brand, (brands.get(item.brand) ?? 0) + 1);
+  }
+  const byOrder = (a, b) => a.order.reduce((d, v, i) => d || v - b.order[i], 0);
+  const rows = [...sizes.values()].sort(byOrder);
+  const columns = [...brands.keys()].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+  const grouped = new Set(rows.map((r) => r.group)).size > 1;
+
+  el.pgSummary.textContent = `${plural(rows.length, 'size')} across ${plural(columns.length, 'brand')}. Prices are per ${noun}, for the cheapest model. Tap a price to see every model.`;
+  el.pgSummary.hidden = false;
+
+  const head = h('tr', {}, h('th', { class: 'pg-corner', scope: 'col' }, 'Size'),
+    columns.map((brand) => h('th', { scope: 'col' }, h('span', { class: 'pg-brand' }, brand), h('span', { class: 'pg-sub' }, plural(brands.get(brand), grid.unit ?? noun)))));
+
+  const body = [];
+  let lastGroup = null;
+  for (const row of rows) {
+    if (grouped && row.group !== lastGroup) {
+      body.push(h('tr', { class: 'pg-rim' }, h('th', { colspan: columns.length + 1, scope: 'colgroup' }, grid.groupLabel(row.group))));
+      lastGroup = row.group;
+    }
+    const cheapestInRow = Math.min(...[...row.cells.values()].flat().map((item) => item.price));
+    body.push(h('tr', {},
+      h('th', { scope: 'row' }, h('span', { class: 'pg-size' }, row.label), h('span', { class: 'pg-sub' }, plural(row.count, 'model'))),
+      columns.map((brand) => {
+        const list = row.cells.get(brand);
+        if (!list) return h('td', {}, h('span', { class: 'pg-none', 'aria-label': `No ${brand} in ${row.label}` }, '–'));
+        list.sort((a, b) => a.price - b.price);
+        const cheapest = list[0];
+        const stocked = list.some((item) => item.inStock);
+        return h('td', {}, h('button', {
+          type: 'button',
+          class: `pg-cell${cheapest.price === cheapestInRow ? ' best' : ''}`,
+          'aria-label': `${brand} ${row.label}: ${list.length > 1 ? 'from ' : ''}${money(cheapest.price)}, ${plural(list.length, 'model')}${stocked ? ', in stock' : ', on order'}`,
+          onclick: () => (list.length === 1 ? view().open(cheapest) : openSizeBrand(brand, row.label, list)),
+        },
+          h('span', { class: 'pg-from' }, list.length > 1 ? 'from' : ''),
+          h('span', { class: 'pg-price' }, money(cheapest.price)),
+          h('span', { class: 'pg-models' }, h('span', { class: `pg-dot${stocked ? '' : ' order'}` }), plural(list.length, 'model'))));
+      })));
+  }
+  el.pgTable.replaceChildren(h('thead', {}, head), h('tbody', {}, body));
+}
+
+/** Every model one brand makes in one size; choosing one opens its full detail. */
+function openSizeBrand(brand, sizeLabel, list) {
+  const { priceGrid: grid, open } = view();
+  el.detail.replaceChildren(h('div', { class: 'detail-body' },
+    h('div', { class: 'detail-head' },
+      h('div', {},
+        h('span', { class: 'card-brand' }, brand),
+        h('h2', { class: 'detail-title', id: 'detail-title' }, sizeLabel),
+        h('p', { class: 'detail-size' }, `${plural(list.length, 'model')} in this size`)),
+      h('button', { type: 'button', class: 'icon-button', 'aria-label': 'Close', onclick: () => el.detail.close() }, icon(CROSS))),
+    h('div', { class: 'pg-list' }, list.map((item) => {
+      const off = discountPercent(item);
+      return h('button', { type: 'button', class: 'pg-row', onclick: () => open(item) },
+        h('div', {}, h('div', { class: 'card-model' }, item.model), grid.describe(item)),
+        h('div', { class: 'pg-row-right' },
+          h('div', { class: 'price' }, money(item.price)),
+          off > 0 && h('div', {}, h('span', { class: 'mrp' }, money(item.mrp)), ' ', h('span', { class: 'off' }, `${off}% off`)),
+          h('div', { class: 'per' }, `Set of ${grid.setOf}: ${money(item.price * grid.setOf)}`)));
+    })),
+    h('p', { class: 'detail-note' }, state.display.priceNote),
+    h('div', { class: 'detail-actions' }, h('button', { type: 'button', class: 'button primary', onclick: () => el.detail.close() }, 'Back to price grid'))));
+  if (!el.detail.open) el.detail.showModal();
+  el.detail.scrollTop = 0;
 }
 
 function showNotice(text) {
@@ -522,7 +673,8 @@ function openDetail(item, { title, subtitle, tags, quantities, specs, note }) {
     h('dl', { class: 'specs' }, [...specs, ['Availability', item.inStock ? 'In stock' : 'Available on order'], ['Product code', item.sku]].map(spec)),
     h('p', { class: 'detail-note' }, [note, state.display.priceNote].filter(Boolean).join(' ')),
     h('div', { class: 'detail-actions' }, h('button', { type: 'button', class: 'button primary', onclick: () => el.detail.close() }, 'Back to results'))));
-  el.detail.showModal();
+  if (!el.detail.open) el.detail.showModal();
+  el.detail.scrollTop = 0;
 }
 
 function openTyre(tyre) {

@@ -5,10 +5,11 @@ admin area for maintaining the price list. When deployed, everything sits behind
 only the Google accounts you list can open it. Built to run on Google Cloud for close
 to nothing, and to run identically on a laptop.
 
-- **Customers** search tyres by brand, size, tyre type, vehicle, price and more, with autocomplete
-  and live facet counts, and see per-tyre and set-of-four prices.
-- **Alloy wheels** have their own finder: wheel size, bolt pattern (PCD), brand and finish, with
-  per-wheel and set prices.
+- **Customers** see tyres as a price grid: sizes down the side, brands across the top, the cheapest
+  price in each cell. Tap a price for every model; tap **List** for cards with the full filters
+  (brand, size, tyre type, vehicle, price and more, with autocomplete and live facet counts).
+- **Alloy wheels** have the same price grid, narrowed by wheel size and bolt pattern (PCD), and a
+  list view filtered by brand, finish and width, with per-wheel and set prices.
 - **Services** such as tyre fitting, puncture repair, wheel alignment and balancing are listed with
   their prices, filterable by service type.
 - **Staff** upload each catalogue as CSV or Excel, preview exactly what will change, and edit
@@ -57,7 +58,7 @@ STORAGE_EMULATOR_HOST=http://localhost:4443 npm test
 docker rm -f fake-gcs
 ```
 
-Browser checks (69 assertions across desktop, phone, portrait kiosk, offline and admin) are separate
+Browser checks (90 assertions across desktop, phone, portrait kiosk, offline and admin) are separate
 because they download a browser. See the header of [`e2e/browser.mjs`](e2e/browser.mjs).
 
 ### Run the production container locally

@@ -41,11 +41,11 @@ The system SHALL provide a kiosk mode, enabled through the address used to open 
 - **THEN** no link to the admin area or to any external site is present
 
 ### Requirement: Idle reset
-In kiosk mode the system SHALL return to its initial state after a period without customer interaction: the tyre finder, with typed text, filters and sort order cleared in every catalogue and any detail view closed. The period SHALL default to 90 seconds and SHALL be configurable.
+In kiosk mode the system SHALL return to its initial state after a period without customer interaction: the tyre finder in its default price grid, with typed text, filters, sort order and view choice cleared in every catalogue and any detail view closed. The period SHALL default to 90 seconds and SHALL be configurable.
 
 #### Scenario: Customer walks away
 - **WHEN** a customer leaves filters applied and nobody touches the kiosk for the idle period
-- **THEN** the interface shows the full catalogue with no filters and the search box empty
+- **THEN** the interface shows the full tyre price grid with no filters and the search box empty
 
 #### Scenario: Continued use
 - **WHEN** a customer keeps interacting with the kiosk

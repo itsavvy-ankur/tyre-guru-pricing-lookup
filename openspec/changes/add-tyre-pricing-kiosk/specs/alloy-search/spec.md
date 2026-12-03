@@ -4,6 +4,17 @@ Lets a customer browse the alloy wheels the showroom sells, narrow them to the o
 
 ## ADDED Requirements
 
+### Requirement: Alloy wheel price grid
+The system SHALL show alloy wheels by default as a price grid with wheel sizes (diameter and width) as rows, grouped by diameter, and brands as columns, with the same cell content, highlighting and drill-down as the tyre price grid. Wheel size and bolt pattern (PCD) SHALL be selectable directly above the grid.
+
+#### Scenario: Wheels that fit a bolt pattern
+- **WHEN** the customer chooses bolt pattern 5x114.3 and wheel size 17
+- **THEN** the grid shows only 17-inch sizes, and each brand cell shows that brand's cheapest 5x114.3 wheel
+
+#### Scenario: One design in a cell
+- **WHEN** the customer taps a cell that covers a single design
+- **THEN** that wheel's detail view opens directly
+
 ### Requirement: Alloy wheel filtering
 The system SHALL let a customer narrow alloy wheels by wheel size (diameter), bolt pattern (PCD), brand, finish and wheel width, with the same combination rules and live counts as tyre search: values within one facet are combined with OR, different facets with AND, and each value shows the number of wheels it would yield.
 

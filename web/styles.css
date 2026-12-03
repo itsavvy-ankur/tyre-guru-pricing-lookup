@@ -547,3 +547,131 @@ body.filters-shown { overflow: hidden; }
 .no-filters .filters, .no-filters .filters-open { display: none; }
 .no-filters .layout { grid-template-columns: minmax(0, 1fr); }
 .card-top .tag { flex: none; white-space: nowrap; }
+
+/* ---- Tyre price grid: sizes down the side, brands across the top -------- */
+
+.modes { display: inline-flex; gap: 0.375rem; }
+.modes .option { min-width: 6rem; }
+
+/* The grid needs the full width; its own rim and type buttons replace the filter panel. */
+.grid-mode .filters, .grid-mode .filters-open, .grid-mode .sort { display: none; }
+.grid-mode .layout { grid-template-columns: minmax(0, 1fr); }
+
+.pg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+.pg-bar-label { min-width: 6.5rem; color: var(--muted); font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; }
+.pg-summary { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.875rem; }
+
+.pg-wrap {
+  overflow: auto;
+  max-height: calc(100dvh - var(--header-h, 9rem) - 14.5rem);
+  min-height: 18rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overscroll-behavior: contain;
+}
+.pg-table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.pg-table th, .pg-table td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); }
+.pg-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0.5rem 0.25rem;
+  background: var(--surface-2);
+  text-align: center;
+  white-space: nowrap;
+}
+.pg-table thead th.pg-corner { left: 0; z-index: 3; padding-left: 1rem; text-align: left; color: var(--muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.pg-brand { display: block; color: var(--accent); font-size: 0.875rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; }
+.pg-sub { display: block; color: var(--muted); font-size: 0.75rem; font-weight: 500; }
+.pg-table tbody th {
+  line-height: 1.25;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding: 0 0.875rem;
+  background: var(--surface);
+  text-align: left;
+  white-space: nowrap;
+}
+.pg-size { display: block; font-size: 1.0625rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pg-table tr.pg-rim th {
+  padding: 0.4375rem 1rem;
+  background: var(--bg);
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.pg-table td { padding: 0.1875rem; height: 3.625rem; min-width: 5.75rem; text-align: center; }
+.pg-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.0625rem;
+  width: 100%;
+  height: 100%;
+  min-height: 3.25rem;
+  line-height: 1.2;
+  border: 1.5px solid transparent;
+  border-radius: 0.625rem;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+.pg-cell:hover { border-color: var(--muted); }
+.pg-from { color: var(--muted); font-size: 0.625rem; letter-spacing: 0.06em; line-height: 1; text-transform: uppercase; min-height: 0.625rem; }
+.pg-price { font-size: 1.0625rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pg-models { color: var(--muted); font-size: 0.6875rem; white-space: nowrap; }
+.pg-dot { display: inline-block; width: 0.4375rem; height: 0.4375rem; margin-right: 0.3125rem; border-radius: 50%; background: var(--good); vertical-align: 0.0625rem; }
+.pg-dot.order { background: var(--pending); }
+.pg-cell.best { border-color: var(--accent); background: #2b210c; }
+.pg-cell.best .pg-price { color: var(--accent-strong); }
+.pg-none { color: var(--line); font-size: 1.125rem; }
+.pg-legend { display: flex; flex-wrap: wrap; gap: 0.375rem 1.25rem; margin-top: 0.375rem; color: var(--muted); font-size: 0.875rem; }
+.pg-swatch { display: inline-block; width: 0.9375rem; height: 0.9375rem; margin-right: 0.375rem; border: 1.5px solid var(--accent); border-radius: 0.25rem; background: #2b210c; vertical-align: -0.1875rem; }
+
+.pg-list { display: grid; gap: 0.625rem; margin: 1.25rem 0 0; }
+.pg-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.25rem 1rem;
+  align-items: center;
+  width: 100%;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  text-align: left;
+  cursor: pointer;
+}
+.pg-row:hover { border-color: var(--accent); }
+.pg-row-right { text-align: right; }
+.pg-row .price { font-size: 1.375rem; }
+
+@media (orientation: portrait) and (min-width: 56.0625rem) {
+  /* Ten brands across a portrait screen: let columns shrink to fit rather than scroll. */
+  .pg-table td { height: 5rem; min-width: 0; padding: 0.125rem; }
+  .pg-cell { min-height: 4.75rem; }
+  .pg-price { font-size: 0.75rem; letter-spacing: -0.02em; }
+  .pg-models, .pg-sub { font-size: 0.5625rem; }
+  .pg-cell .pg-dot { width: 0.3125rem; height: 0.3125rem; margin-right: 0.1875rem; }
+  .pg-brand { font-size: 0.5625rem; letter-spacing: 0.01em; white-space: normal; }
+  .pg-table thead th { padding: 0.375rem 0.125rem; white-space: normal; }
+  .pg-table tbody th { padding: 0 0.375rem; }
+  .pg-size { font-size: 0.6875rem; }
+  .pg-wrap { max-height: calc(100dvh - var(--header-h, 9rem) - 22rem); }
+}
+
+@media (max-width: 56rem) {
+  .pg-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .pg-bar .option { flex: none; }
+  .pg-bar-label { display: none; }
+  .pg-wrap { max-height: 72dvh; }
+  .pg-table td { min-width: 5.5rem; height: 4rem; }
+  .pg-price { font-size: 0.9375rem; }
+  .pg-table tbody th { padding: 0 0.5rem; }
+  .pg-size { font-size: 0.9375rem; }
+  .modes .option { min-width: 0; }
+}

@@ -4,6 +4,29 @@ Lets a customer find tyres that fit their vehicle and see what they cost, by nar
 
 ## ADDED Requirements
 
+### Requirement: Price grid
+The system SHALL show tyres by default as a price grid with tyre sizes as rows and brands as columns. Each cell SHALL show the lowest price among that brand's matching tyres in that size, the number of models, and whether any is in stock, and the cell with the lowest price in each size SHALL be highlighted. The grid SHALL respect every active filter and the typed search.
+
+#### Scenario: Reading a size
+- **WHEN** the customer looks at the row for 205/55 R16
+- **THEN** each brand column shows the cheapest 205/55 R16 tyre from that brand, a dash where the brand has none, and the cheapest brand in that row is highlighted
+
+#### Scenario: Several models in one cell
+- **WHEN** the customer taps a cell that covers two or more models
+- **THEN** every model from that brand in that size is listed with its price and set-of-4 price, and choosing one opens its full detail
+
+#### Scenario: Narrowing the grid
+- **WHEN** the customer chooses rim size 16 and tyre type Performance, or types "michelin"
+- **THEN** only matching sizes remain as rows and only brands with a matching tyre remain as columns
+
+#### Scenario: All sizes
+- **WHEN** no rim size is chosen
+- **THEN** every size is listed, grouped under a heading for each rim size
+
+#### Scenario: Switching to the list
+- **WHEN** the customer chooses "List"
+- **THEN** tyres are shown as cards with the full filter panel, and the choice is kept until the customer starts again or the kiosk resets
+
 ### Requirement: Faceted filtering
 The system SHALL let a customer narrow the catalogue by brand, width, profile (aspect ratio), rim diameter, tyre type, vehicle type, speed rating and run-flat capability. Values selected within one facet SHALL be combined with OR; different facets SHALL be combined with AND.
 

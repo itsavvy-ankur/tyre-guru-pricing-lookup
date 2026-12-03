@@ -18,8 +18,49 @@ const watch = (p, name) => { p.on('console', (m) => { if (m.type() === 'error' &
 let ctx = await b.newContext({ viewport: { width: 1920, height: 1080 } });
 let p = await ctx.newPage(); watch(p, 'desktop');
 await p.goto(BASE + '/');
-await p.waitForSelector('.card');
+await p.waitForSelector('.pg-cell');
 ok((await p.textContent('#count')) === '235 tyres', `full catalogue shown: ${await p.textContent('#count')}`);
+
+// ---- Price grid: sizes down the side, brands across the top
+const gridShape = () => p.evaluate(() => ({
+  rows: document.querySelectorAll('#pg-table tbody tr:not(.pg-rim)').length,
+  bands: document.querySelectorAll('#pg-table tbody tr.pg-rim').length,
+  brands: [...document.querySelectorAll('#pg-table thead .pg-brand')].map((x) => x.textContent),
+}));
+ok(await p.getAttribute('#modes .option:nth-child(1)', 'aria-pressed') === 'true', 'tyres open as a price grid');
+let shape = await gridShape();
+ok(shape.rows === 37 && shape.bands === 9 && shape.brands.length === 10, `all sizes grid: ${shape.rows} sizes in ${shape.bands} rim bands, ${shape.brands.length} brands`);
+await p.screenshot({ path: 'e2e/shots/desktop-grid-all.png' });
+await p.click('#pg-rims [aria-label^="Rim size 16,"]');
+shape = await gridShape();
+ok(shape.rows === 8 && shape.bands === 0, `16-inch grid: ${shape.rows} sizes, no bands`);
+const rowsOk = await p.evaluate(() => [...document.querySelectorAll('#pg-table tbody tr')].every((tr) => {
+  const prices = [...tr.querySelectorAll('.pg-price')].map((x) => Number(x.textContent.replace(/[^\d]/g, '')));
+  const best = [...tr.querySelectorAll('.pg-cell.best .pg-price')].map((x) => Number(x.textContent.replace(/[^\d]/g, '')));
+  return best.length >= 1 && best.every((v) => v === Math.min(...prices));
+}));
+ok(rowsOk, 'each size highlights its cheapest brand');
+ok(await p.evaluate(() => { const w = document.querySelector('.pg-wrap'); return w.scrollHeight <= w.clientHeight && w.scrollWidth <= w.clientWidth; }), '16-inch grid fits a 1080p screen without scrolling');
+await p.screenshot({ path: 'e2e/shots/desktop-grid-16.png' });
+await p.click('.pg-cell[aria-label*="2 models"]');
+ok((await p.$$('#detail .pg-row')).length === 2, 'tapping a price lists every model of that brand in that size');
+await p.screenshot({ path: 'e2e/shots/desktop-grid-cell.png' });
+await p.click('#detail .pg-row');
+const gridBoxes = await p.$$eval('.pricing dd', (n) => n.map((x) => Number(x.firstChild.textContent.replace(/[^\d]/g, ''))));
+ok(gridBoxes.length === 3 && gridBoxes[2] === gridBoxes[0] * 4, 'choosing a model opens its full detail');
+await p.keyboard.press('Escape');
+await p.click('#pg-types [aria-label^="Tyre type Performance,"]');
+ok(/Performance/.test(await p.textContent('#pg-types [aria-pressed="true"]')), 'tyre type narrows the grid');
+await p.fill('#q', 'michelin');
+shape = await gridShape();
+ok(shape.brands.join() === 'Michelin', `search narrows the brand columns: ${shape.brands}`);
+await p.click('#home');
+ok((await gridShape()).rows === 37, 'start again returns to the full grid');
+
+// ---- The card view is one tap away
+await p.click('#modes .option:nth-child(2)');
+await p.waitForSelector('.card');
+ok(await p.isHidden('#pricegrid') && await p.isVisible('#filters'), 'List shows cards and the filter panel');
 await p.screenshot({ path: 'e2e/shots/desktop-home.png' });
 
 await p.fill('#q', 'bri');
@@ -30,13 +71,13 @@ await p.screenshot({ path: 'e2e/shots/desktop-suggest.png' });
 await p.keyboard.press('ArrowDown'); await p.keyboard.press('Enter');
 ok((await p.inputValue('#q')) === '', 'typed text cleared after choosing suggestion');
 ok(/Brand\s*Bridgestone/.test(await p.textContent('#chips')), 'brand chip added');
-const brands = await p.$$eval('.card-brand', (n) => [...new Set(n.map((x) => x.textContent))]);
+const brands = await p.$$eval('#grid .card-brand', (n) => [...new Set(n.map((x) => x.textContent))]);
 ok(brands.length === 1 && brands[0] === 'Bridgestone', `only Bridgestone cards: ${brands}`);
 
 await p.click('[aria-label^="Brand Michelin,"]');
 await p.click('[aria-label^="Rim size 16,"]');
-const sizes = await p.$$eval('.card-size', (n) => n.map((x) => x.firstChild.textContent));
-const b2 = await p.$$eval('.card-brand', (n) => [...new Set(n.map((x) => x.textContent))].sort());
+const sizes = await p.$$eval('#grid .card-size', (n) => n.map((x) => x.firstChild.textContent));
+const b2 = await p.$$eval('#grid .card-brand', (n) => [...new Set(n.map((x) => x.textContent))].sort());
 ok(sizes.every((s) => s.endsWith('R16')) && b2.join() === 'Bridgestone,Michelin', `OR within brand, AND with rim: ${b2} / ${sizes.length} cards`);
 const apolloCount = await p.getAttribute('[aria-label^="Brand Apollo,"]', 'aria-label');
 ok(/\d+ tyres?/.test(apolloCount), `other brands keep counts: ${apolloCount}`);
@@ -44,9 +85,10 @@ await p.screenshot({ path: 'e2e/shots/desktop-filtered.png' });
 
 await p.click('#home');
 ok((await p.textContent('#count')) === '235 tyres', 'logo resets');
+await p.click('#modes .option:nth-child(2)');
 for (const text of ['205/55 R16', '205 55 16', '2055516']) {
   await p.fill('#q', text);
-  const s = await p.$$eval('.card-size', (n) => [...new Set(n.map((x) => x.firstChild.textContent))]);
+  const s = await p.$$eval('#grid .card-size', (n) => [...new Set(n.map((x) => x.firstChild.textContent))]);
   ok(s.length === 1 && s[0] === '205/55 R16', `typed "${text}" -> ${s}`);
 }
 await p.fill('#q', '205');
@@ -55,6 +97,7 @@ await p.fill('#q', 'zzzz');
 ok(await p.isVisible('#empty'), 'empty state shown');
 await p.click('#empty-clear');
 ok((await p.textContent('#count')) === '235 tyres', 'clear all restores catalogue');
+ok(await p.isVisible('.card'), 'clearing filters keeps the chosen view');
 
 await p.selectOption('#sort', 'price-desc');
 const prices = await p.$$eval('.price', (n) => n.map((x) => Number(x.textContent.replace(/[^\d]/g, ''))));
@@ -71,12 +114,31 @@ await p.keyboard.press('Escape');
 const tabLabels = await p.$$eval('.tab', (n) => n.map((x) => x.firstChild.textContent));
 ok(tabLabels.join() === 'Tyres,Alloy wheels,Services', `tabs: ${tabLabels}`);
 await p.click('#home');
+await p.click('#modes .option:nth-child(2)');
 await p.click('[aria-label^="Brand Michelin,"]');
 await p.click('.tab:nth-child(2)');
 ok((await p.textContent('#count')) === '115 alloy wheels', `alloys tab: ${await p.textContent('#count')}`);
 ok(/17 inch/.test(await p.getAttribute('#q', 'placeholder')), 'search placeholder follows the tab');
+await p.waitForSelector('.pg-cell');
+shape = await gridShape();
+ok(shape.rows === 6 && shape.brands.length === 8, `alloy grid: ${shape.rows} wheel sizes, ${shape.brands.length} brands`);
+await p.click('#pg-types [aria-label^="Bolt pattern (PCD) 5x114.3,"]');
+await p.click('#pg-rims [aria-label^="Wheel size 17,"]');
+shape = await gridShape();
+ok(shape.rows === 1, `wheel size and bolt pattern narrow the alloy grid: ${shape.rows} row`);
+await p.screenshot({ path: 'e2e/shots/desktop-alloy-grid.png' });
+const single = await p.$('.pg-cell[aria-label*=" 1 model"]');
+if (single) {
+  await single.click();
+  ok(/confirm this wheel fits/.test(await p.textContent('#detail')), 'a single-model alloy cell opens the wheel detail');
+  await p.keyboard.press('Escape');
+}
+await p.click('#pg-rims .option:nth-child(2)');
+await p.click('#pg-types .option:nth-child(2)');
+await p.click('#modes .option:nth-child(2)');
+await p.waitForSelector('.card');
 await p.click('[aria-label^="Wheel size 17,"]');
-const wheelSizes = await p.$$eval('.card-size', (n) => [...new Set(n.map((x) => x.textContent.split(' x ')[0]))]);
+const wheelSizes = await p.$$eval('#grid .card-size', (n) => [...new Set(n.map((x) => x.textContent.split(' x ')[0]))]);
 ok(wheelSizes.join() === '17', `wheel size filter: ${wheelSizes}`);
 ok(/Wheel size\s*17"/.test(await p.textContent('#chips')), `alloy chip: ${await p.textContent('#chips')}`);
 await p.fill('#q', '5x114');
@@ -95,6 +157,7 @@ await p.keyboard.press('Escape');
 
 await p.click('.tab:nth-child(3)');
 ok((await p.textContent('#count')) === '16 services', `services tab: ${await p.textContent('#count')}`);
+ok(await p.isHidden('#modes'), 'services have no price grid');
 await p.click('[aria-label^="Service type Wheel alignment,"]');
 ok((await p.$$('.card')).length === 2, 'service type filter');
 await p.click('[aria-label^="Service type Wheel alignment,"]');
@@ -106,6 +169,7 @@ ok((await p.$$('.price-from')).length === 3, '"From" prices labelled');
 await p.screenshot({ path: 'e2e/shots/desktop-services.png' });
 await p.click('.tab:nth-child(1)');
 ok(/Brand\s*Michelin/.test(await p.textContent('#chips')), 'each tab keeps its own filters');
+ok(await p.getAttribute('#modes .option:nth-child(2)', 'aria-pressed') === 'true', 'each tab keeps its own view');
 
 // touch targets
 await p.click('#home');
@@ -116,7 +180,13 @@ await ctx.close();
 // ---------- Phone
 ctx = await b.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
 p = await ctx.newPage(); watch(p, 'phone');
-await p.goto(BASE + '/'); await p.waitForSelector('.card');
+await p.goto(BASE + '/'); await p.waitForSelector('.pg-cell');
+ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'phone: the page itself never scrolls sideways');
+const sticky = await p.evaluate(async () => { const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const w = document.querySelector('.pg-wrap'); const th = document.querySelector('#pg-table tbody tr:not(.pg-rim) th'); const before = Math.round(th.getBoundingClientRect().left); w.scrollLeft = 400; await frame(); const after = Math.round(th.getBoundingClientRect().left); w.scrollLeft = 0; await frame(); return w.scrollWidth > w.clientWidth && before === after; });
+ok(sticky, 'phone: brands scroll sideways while the size column stays put');
+await p.screenshot({ path: 'e2e/shots/phone-grid.png' });
+await p.tap('#modes .option:nth-child(2)');
+await p.waitForSelector('.card');
 ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll at 360px');
 const cols = await p.$$eval('.card', (n) => new Set(n.map((x) => x.getBoundingClientRect().left)).size);
 ok(cols === 1, 'single column on phone');
@@ -142,18 +212,22 @@ await ctx.close();
 
 // ---------- 320px
 ctx = await b.newContext({ viewport: { width: 320, height: 568 } });
-p = await ctx.newPage(); await p.goto(BASE + '/'); await p.waitForSelector('.card');
+p = await ctx.newPage(); await p.goto(BASE + '/'); await p.waitForSelector('.pg-cell');
 ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal scroll at 320px');
 await ctx.close();
 
 // ---------- Portrait kiosk + idle reset + offline
 ctx = await b.newContext({ viewport: { width: 1080, height: 1920 }, hasTouch: true });
 p = await ctx.newPage(); watch(p, 'kiosk');
-await p.goto(BASE + '/?kiosk=1&idle=10'); await p.waitForSelector('.card');
+await p.goto(BASE + '/?kiosk=1&idle=10'); await p.waitForSelector('.pg-cell');
 ok((await p.$$('a[href]:not(#home)')).length === 0, 'kiosk: no outbound links');
+await p.tap('#pg-rims [aria-label^="Rim size 17,"]');
+ok(await p.evaluate(() => { const w = document.querySelector('.pg-wrap'); return w.scrollWidth <= w.clientWidth; }), 'portrait kiosk: all 10 brands fit across');
+await p.screenshot({ path: 'e2e/shots/kiosk-portrait-grid.png' });
 await p.tap('.tab:nth-child(2)');
-await p.tap('[aria-label^="Wheel size 18,"]');
+await p.tap('#pg-rims [aria-label^="Wheel size 18,"]');
 await p.tap('.tab:nth-child(1)');
+await p.tap('#modes .option:nth-child(2)');
 await p.tap('[aria-label^="Brand Pirelli,"]');
 await p.fill('#q', 'zero');
 await p.tap('.card');
@@ -163,6 +237,7 @@ await p.screenshot({ path: 'e2e/shots/kiosk-portrait.png' });
 ok((await p.textContent('#count')) !== '235 tyres', 'kiosk: filters applied');
 await p.waitForTimeout(11500);
 ok((await p.textContent('#count')) === '235 tyres' && (await p.inputValue('#q')) === '' && !(await p.isVisible('#detail[open]')), 'kiosk: idle reset after 10s');
+ok(await p.isVisible('#pricegrid') && (await gridShape()).rows === 37, 'kiosk: idle reset returns to the full price grid');
 await p.tap('.tab:nth-child(2)');
 ok((await p.textContent('#count')) === '115 alloy wheels', 'kiosk: idle reset cleared the alloy filters too');
 await p.tap('.tab:nth-child(1)');
@@ -171,10 +246,10 @@ await p.waitForFunction(() => navigator.serviceWorker.controller !== null, null,
 ok(await p.evaluate(() => navigator.serviceWorker.controller !== null), 'service worker controls the page');
 await ctx.setOffline(true);
 await p.reload(); 
-await p.waitForSelector('.card', { timeout: 15000 });
+await p.waitForSelector('.pg-cell', { timeout: 15000 });
 ok(/Offline/.test(await p.textContent('#notice')), `offline restart works: "${(await p.textContent('#notice')).slice(0, 60)}"`);
 await p.fill('#q', 'michelin 225/45 R17');
-ok((await p.$$('.card')).length > 0, 'offline search works');
+ok((await p.$$('.pg-cell')).length > 0, 'offline search works');
 await p.screenshot({ path: 'e2e/shots/kiosk-offline.png' });
 await ctx.setOffline(false);
 await ctx.close();

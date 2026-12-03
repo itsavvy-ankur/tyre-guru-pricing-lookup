@@ -61,12 +61,24 @@
     <section class="results" aria-label="Results">
       <div class="toolbar">
         <h1 id="count" class="count" aria-live="polite">Loading…</h1>
+        <div id="modes" class="modes" role="group" aria-label="How to show tyres" hidden></div>
         <label class="sort">
           <span>Sort</span>
           <select id="sort" aria-label="Sort results"></select>
         </label>
       </div>
       <div id="chips" class="chips" aria-label="Active filters"></div>
+      <div id="pricegrid" class="pricegrid" hidden>
+        <div class="pg-bar" id="pg-rims" role="group" aria-label="Rim size"></div>
+        <div class="pg-bar" id="pg-types" role="group" aria-label="Tyre type"></div>
+        <div class="pg-wrap"><table class="pg-table" id="pg-table"></table></div>
+        <p id="pg-summary" class="pg-summary"></p>
+        <p class="pg-legend">
+          <span><span class="pg-swatch"></span>Lowest price in that size</span>
+          <span><span class="pg-dot"></span>At least one in stock</span>
+          <span><span class="pg-dot order"></span>On order</span>
+        </p>
+      </div>
       <div id="grid" class="grid"></div>
       <div id="empty" class="empty" hidden>
         <h2 id="empty-title">Nothing matches</h2>

@@ -141,9 +141,9 @@ if [ -z "$(oauth_client --resource-type cloud-run --service "$SERVICE" --region 
     && [ -z "$(oauth_client)" ]; then
   cat <<STEP
 
-ACTION NEEDED (once per project): IAP is still using Google's default sign-in client, which only
-admits accounts inside the project's organization. Gmail accounts will see "You don't have access"
-until a custom OAuth client is attached:
+CHECK SIGN-IN: no custom OAuth client is visible in this service's or project's IAP settings.
+If Gmail accounts can already sign in, ignore this (a client set up in the console is not always
+visible here). If they see "You don't have access", attach a custom OAuth client once:
 
   1. Open https://console.cloud.google.com/run/detail/${REGION}/${SERVICE}/security?project=${PROJECT_ID}
   2. Under IAP click "Edit policy", then "Configure in IAP".
@@ -154,7 +154,7 @@ until a custom OAuth client is attached:
   5. On https://console.cloud.google.com/auth/audience?project=${PROJECT_ID}, either click
      "Publish app" or add every allowed Gmail address under "Test users".
 
-Then re-run this script; this message disappears once the client is in place. See README: Sign-in.
+See README: Sign-in.
 STEP
 fi
 [ -z "$failed" ] || { echo "WARNING: could not grant access to:${failed}" >&2; exit 1; }
