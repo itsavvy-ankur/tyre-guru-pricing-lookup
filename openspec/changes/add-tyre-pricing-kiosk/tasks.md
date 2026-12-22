@@ -84,6 +84,8 @@
 - [x] 12.3 Load spreadsheet parsers on first upload and the dummy password hash on first password sign-in, and verify uploads still pass and local start-up time drops
 - [x] 12.4 Load the inventory and IAP signing keys in the background after the server starts listening, and verify with `test/warmup.test.js` and `test/iap.test.js`
 - [x] 12.5 Add a `modulepreload` hint for the shared search module on the customer and admin pages
+- [x] 12.6 Make a request that joins a failed shared inventory load retry on its own, and verify in `test/warmup.test.js`
+- [x] 12.7 Deploy to `tyrex-tyreguru-dev` and compare cold-start time with the earlier 1.2 to 1.9 s in the Cloud Run logs
 
 ## Workflow follow-up
 

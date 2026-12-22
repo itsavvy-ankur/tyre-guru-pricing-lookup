@@ -44,8 +44,16 @@ export class Repository {
   /** Current inventory, at most `cacheTtlMs` stale. Pass fresh=true to revalidate now. */
   async get({ fresh = false } = {}) {
     if (this.#cache && !fresh && Date.now() - this.#checkedAt < this.#ttl) return this.#cache;
+    const joined = this.#refreshing !== null;
     this.#refreshing ??= this.#refresh().finally(() => (this.#refreshing = null));
-    return this.#refreshing;
+    try {
+      return await this.#refreshing;
+    } catch (err) {
+      // A load started earlier (for example the start-up warm-up, which Cloud Run may starve of CPU
+      // until its time limits run out) must not fail a request that only joined it: try once afresh.
+      if (!joined) throw err;
+      return this.get({ fresh });
+    }
   }
 
   /**

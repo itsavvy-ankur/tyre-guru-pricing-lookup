@@ -135,10 +135,10 @@ Tyres and alloy wheels open as a grid: sizes down the side, brands across the to
 
 ### 10. Cold-start trimming
 
-Measured on Cloud Run, a cold start (instance start to listening) takes 1.2 to 1.9 s, and the first catalogue call on a new instance a further 250 to 350 ms. The server therefore:
+Measured on Cloud Run, a cold start (instance start to listening) took 1.2 to 1.9 s before these changes and 0.96 s after, and the first catalogue call on a new instance a further 250 to 350 ms. The server therefore:
 
 - loads `read-excel-file` and `csv-parse` only when a file is uploaded, and computes the dummy password hash only on first password sign-in (never behind IAP); locally this halves time-to-listening (median 550 ms to 237 ms);
-- after listening, loads the inventory and fetches Google's IAP signing keys in the background, so the first requests are answered from memory. On a cold start the triggering request keeps the instance's CPU allocated while this runs.
+- after listening, loads the inventory and fetches Google's IAP signing keys in the background, so the first requests are answered from memory. With request-based billing Cloud Run only gives an instance CPU while it serves a request, so this helps when a visitor's request triggered the start and does little for instances started by a deploy (observed: a deploy-started warm-up stalled for 46 s and timed out). A request that joins a stalled or failed load therefore retries on its own instead of inheriting the failure.
 
 Not done, by choice: a minimum instance (removes cold starts but has a running cost), replacing Express, and Node's compile cache (both need measurement against the effort).
 

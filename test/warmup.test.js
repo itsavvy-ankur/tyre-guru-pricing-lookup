@@ -31,3 +31,24 @@ test('warm-up never throws, and prefetches IAP keys when behind IAP', async () =
   assert.deepEqual(results.map((r) => r.status), ['rejected', 'fulfilled']);
   assert.equal(prefetched, 1);
 });
+
+test('a request that joins a failed warm-up load retries instead of failing', async () => {
+  const store = new MemoryStore();
+  await new Repository(store).mutate(KINDS.tyre, () => [{ sku: 'X', active: true, stock: 1 }]);
+  let calls = 0;
+  let release;
+  const stalled = new Promise((resolve) => (release = resolve));
+  const flaky = {
+    // The first load stalls and then times out, as a CPU-starved warm-up does on Cloud Run.
+    read: async () => (++calls === 1 ? stalled.then(() => { throw new Error('The operation was aborted due to timeout'); }) : store.read()),
+    version: () => store.version(),
+    write: (d, v) => store.write(d, v),
+  };
+  const repository = new Repository(flaky);
+  const warmUp = repository.get();
+  const request = repository.get();
+  release();
+  await assert.rejects(warmUp, /timeout/, 'the warm-up itself reports the failure');
+  assert.equal((await request).all.tyre.length, 1, 'the joined request succeeds on its own attempt');
+  assert.equal(calls, 2);
+});
