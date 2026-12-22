@@ -36,12 +36,15 @@ export function parseAdminUsers(value) {
 }
 
 // Verified against when the username is unknown, so both failures take the same time.
-const DUMMY_HASH = await hashPassword(crypto.randomBytes(16).toString('hex'));
+// Computed on first password sign-in rather than at start-up: deployments behind Identity-Aware
+// Proxy never use it, and a slow hash would delay every cold start.
+let dummyHash;
 
 export async function checkCredentials(users, username, password) {
   const name = String(username ?? '').trim().toLowerCase();
   const stored = users.get(name);
-  const ok = await verifyPassword(String(password ?? ''), stored ?? DUMMY_HASH);
+  dummyHash ??= hashPassword(crypto.randomBytes(16).toString('hex'));
+  const ok = await verifyPassword(String(password ?? ''), stored ?? (await dummyHash));
   return ok && stored ? name : null;
 }
 

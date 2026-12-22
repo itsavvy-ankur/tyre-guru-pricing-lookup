@@ -201,6 +201,9 @@ async function refreshCatalogue() {
       redirect: 'manual',
     });
     state.signInNeeded = res.status === 401 || res.type === 'opaqueredirect';
+    // The service worker answers page loads from its cache. Drop that copy so the next load,
+    // automatic or by hand, goes through Google sign-in and renews it.
+    if (state.signInNeeded) clearShellCache();
     if (state.signInNeeded) {
       // Keep showing the prices we have; a reload sends the browser through Google sign-in again.
     } else if (res.status === 200) {
@@ -783,10 +786,23 @@ function maybeReload() {
     const last = Number(sessionStorage.getItem(REAUTH_KEY)) || 0;
     if (Date.now() - last < 5 * 60_000) return;
     sessionStorage.setItem(REAUTH_KEY, String(Date.now()));
-    location.reload();
+    reloadFromServer();
   } else if (KIOSK && state.reloadPending) {
-    location.reload();
+    reloadFromServer();
   }
+}
+
+/** Removes the service worker's copy of the page, so the next load fetches it from the server. */
+function clearShellCache() {
+  if (!('caches' in window)) return Promise.resolve();
+  return caches.keys()
+    .then((keys) => Promise.all(keys.filter((key) => key.startsWith('tyreguru-shell')).map((key) => caches.delete(key))))
+    .catch(() => {});
+}
+
+/** Reloads past the cached copy: to pick up a new version, or to pass through sign-in again. */
+function reloadFromServer() {
+  clearShellCache().then(() => location.reload());
 }
 
 // ---- Wiring ----------------------------------------------------------------

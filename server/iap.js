@@ -28,7 +28,7 @@ export function createIapVerifier({ audience, fetchKeys = defaultFetchKeys, now 
     return keys.get(kid) ?? null;
   }
 
-  return async function verify(token) {
+  async function verify(token) {
     const parts = String(token ?? '').split('.');
     if (parts.length !== 3) return null;
     let header;
@@ -51,7 +51,13 @@ export function createIapVerifier({ audience, fetchKeys = defaultFetchKeys, now 
     if (typeof claims.iat !== 'number' || claims.iat > seconds + CLOCK_SKEW_S) return null;
     if (typeof claims.email !== 'string' || !claims.email.includes('@')) return null;
     return { email: claims.email.toLowerCase() };
+  }
+
+  /** Fetches Google's signing keys now, so the first visitor does not wait for them. */
+  verify.prefetch = async () => {
+    if (!keys.size) await keyFor('');
   };
+  return verify;
 }
 
 async function defaultFetchKeys() {

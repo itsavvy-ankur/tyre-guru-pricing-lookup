@@ -113,6 +113,7 @@ export function createApp({ repository, config, verifyIap }) {
   const iap = config.authMode === 'iap';
   if (iap) {
     verifyIap ??= createIapVerifier({ audience: config.iapAudience });
+
     app.use(async (req, res, next) => {
       req.visitor = await verifyIap(req.headers[IAP_HEADER]);
       next(req.visitor ? undefined : new HttpError(401, 'unauthenticated', 'Sign in with your Google account to continue'));
@@ -359,6 +360,12 @@ export function createApp({ repository, config, verifyIap }) {
     }
     res.status(err.status).json({ error: { code: err.code, message: err.message, details: err.details } });
   });
+
+  /**
+   * Loads what the first requests will need (the inventory, and Google's signing keys behind IAP)
+   * so a visitor to a freshly started instance does not wait for them. Never throws.
+   */
+  app.locals.warmUp = () => Promise.allSettled([repository.get(), verifyIap?.prefetch?.()]);
 
   return app;
 }

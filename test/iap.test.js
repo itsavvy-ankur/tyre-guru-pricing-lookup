@@ -121,3 +121,13 @@ test('password sign-in does not exist in IAP mode', async () => {
   const res = await call('/api/admin/login', { as: 'owner@gmail.com', method: 'POST', body: { username: 'admin', password: 'tyrex-admin' } });
   assert.equal(res.status, 404);
 });
+
+test('signing keys can be fetched before the first visitor arrives', async () => {
+  let fetches = 0;
+  const verify = createIapVerifier({ audience: AUDIENCE, fetchKeys: async () => (fetches++, jwks) });
+  await verify.prefetch();
+  await verify.prefetch();
+  assert.equal(fetches, 1, 'prefetch fetches once');
+  assert.deepEqual(await verify(assertion()), { email: 'owner@gmail.com' });
+  assert.equal(fetches, 1, 'the first visitor reuses the prefetched keys');
+});

@@ -77,6 +77,14 @@
 - [x] 11.3 Fit the grid without scrolling for one rim size on 1920x1080 and 1080x1920 kiosks, keep the size column fixed while brands scroll on phones, and verify each in `e2e/browser.mjs`
 - [x] 11.4 Deploy to `tyrex-tyreguru-dev` in `asia-south1` and verify the service starts and still refuses unauthenticated requests
 
+## 12. Load time and cold start
+
+- [x] 12.1 Serve the page shell from the service worker cache at once and refresh it in the background, and verify the page appears in under 1.5 s while the server takes 3 s in `e2e/browser.mjs`
+- [x] 12.2 Clear the cached shell before reloading for a new version or an expired sign-in, and verify both reloads reach the server in `e2e/browser.mjs`
+- [x] 12.3 Load spreadsheet parsers on first upload and the dummy password hash on first password sign-in, and verify uploads still pass and local start-up time drops
+- [x] 12.4 Load the inventory and IAP signing keys in the background after the server starts listening, and verify with `test/warmup.test.js` and `test/iap.test.js`
+- [x] 12.5 Add a `modulepreload` hint for the shared search module on the customer and admin pages
+
 ## Workflow follow-up
 
 - Archive this change with `openspec archive add-tyre-pricing-kiosk` after deployment, which creates the main specs under `openspec/specs/`.

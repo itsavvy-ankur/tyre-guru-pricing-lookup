@@ -244,6 +244,55 @@ await p.tap('.tab:nth-child(1)');
 
 await p.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 10000 }).catch(() => {});
 ok(await p.evaluate(() => navigator.serviceWorker.controller !== null), 'service worker controls the page');
+// A returning visitor sees the page at once even while the server is slow to wake up:
+// every server response is held for 3 s, but the cached copy is shown straight away.
+await p.waitForTimeout(500);
+await ctx.route('**/*', async (route) => { await new Promise((r) => setTimeout(r, 3000)); await route.continue().catch(() => {}); });
+const slowStart = Date.now();
+await p.reload({ waitUntil: 'domcontentloaded' });
+await p.waitForSelector('.pg-cell');
+const shownAfter = Date.now() - slowStart;
+ok(shownAfter < 1500, `cached page shown in ${shownAfter} ms while the server takes 3 s`);
+await ctx.unroute('**/*');
+await p.waitForTimeout(3500);
+
+// Expired sign-in: the cached page must not hide the server, or the sign-in could never renew.
+const pageLoads = [];
+await ctx.route('**/api/catalogue', (route) => route.fulfill({ status: 401, body: '' }));
+await p.evaluate(() => window.dispatchEvent(new Event('online')));
+await p.waitForFunction(() => /sign-in has expired/.test(document.querySelector('#notice').textContent));
+await p.waitForFunction(async () => !(await caches.keys()).some((k) => k.startsWith('tyreguru-shell')));
+ok(true, 'expired sign-in clears the cached page');
+await ctx.route((url) => url.pathname === '/', (route) => (pageLoads.push(Date.now()), route.continue()));
+await p.reload();
+await p.waitForSelector('.pg-cell');
+ok(pageLoads.length >= 1, 'after sign-in expires, the next page load goes to the server (and so through Google sign-in)');
+await ctx.unroute('**/api/catalogue');
+await ctx.unroute((url) => url.pathname === '/');
+await p.reload();
+await p.waitForFunction(async () => (await caches.keys()).some((k) => k.startsWith('tyreguru-shell')));
+ok(true, 'the cached page is rebuilt once signed in again');
+
+// A new version: an idle kiosk reloads past the cached page to fetch it.
+let newVersionLoads = 0;
+await ctx.route('**/api/catalogue', async (route) => {
+  const { 'if-none-match': _etag, ...headers } = route.request().headers();
+  const res = await route.fetch({ headers });
+  const body = await res.json();
+  await route.fulfill({ response: res, json: { ...body, app: 'new-version' }, headers: { ...res.headers(), etag: '"new-version"' } });
+});
+await ctx.route((url) => url.pathname === '/', (route) => (newVersionLoads++, route.continue()));
+await p.evaluate(() => window.dispatchEvent(new Event('online')));
+await p.waitForTimeout(1500);
+await p.evaluate(() => window.dispatchEvent(new Event('online')));
+await p.waitForEvent('load', { timeout: 15000 }).catch(() => {});
+await p.waitForSelector('.pg-cell');
+ok(newVersionLoads >= 1, `an idle kiosk reloads from the server when a new version is deployed (${newVersionLoads} page load)`);
+await ctx.unroute('**/api/catalogue');
+await ctx.unroute((url) => url.pathname === '/');
+await p.reload();
+await p.waitForFunction(async () => (await caches.keys()).some((k) => k.startsWith('tyreguru-shell')));
+
 await ctx.setOffline(true);
 await p.reload(); 
 await p.waitForSelector('.pg-cell', { timeout: 15000 });

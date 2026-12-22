@@ -1,9 +1,9 @@
-// Service worker for the customer tyre finder. Keeps a copy of the application shell so the
-// kiosk can start and search without a connection. The catalogue itself is cached by the page.
+// Service worker for the customer tyre finder. Keeps a copy of the application shell so the page
+// appears at once, even while a scaled-to-zero server is still starting, and works offline.
+// The catalogue itself is cached by the page.
 
-const CACHE = 'tyreguru-shell-v1';
+const CACHE = 'tyreguru-shell-v2';
 const SHELL = ['/', '/styles.css', '/app.js', '/shared/search.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png'];
-const NETWORK_TIMEOUT_MS = 4000;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -22,20 +22,24 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   // The API and the admin area always go straight to the network.
   if (request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin')) return;
-  event.respondWith(networkFirst(request));
+  event.respondWith(staleWhileRevalidate(event));
 });
 
-// Fresh when online (so a deploy shows up at once), cached when the network is down or slow.
-async function networkFirst(request) {
+// Answer from the cache at once and refresh the cached copy in the background, so the next load
+// gets any newly deployed version. (A kiosk also reloads itself once it sees a new version.)
+// Without a cached copy, wait for the network.
+async function staleWhileRevalidate(event) {
+  const { request } = event;
+  const navigate = request.mode === 'navigate';
   const cache = await caches.open(CACHE);
   // The kiosk opens "/?kiosk=1": match the cached shell whatever the query string.
-  const cached = await cache.match(request, { ignoreSearch: request.mode === 'navigate' });
+  const cached = await cache.match(navigate ? '/' : request, { ignoreSearch: navigate });
   const network = fetch(request).then((response) => {
-    if (response.ok) cache.put(request.mode === 'navigate' ? '/' : request, response.clone());
+    // Only a real page is stored: never a sign-in redirect or an error.
+    if (response.ok && response.type === 'basic') return cache.put(navigate ? '/' : request, response.clone()).then(() => response);
     return response;
   });
   if (!cached) return network;
-  network.catch(() => {});
-  const timeout = new Promise((resolve) => setTimeout(() => resolve(cached), NETWORK_TIMEOUT_MS));
-  return Promise.race([network.catch(() => cached), timeout]);
+  event.waitUntil(network.catch(() => {}));
+  return cached;
 }

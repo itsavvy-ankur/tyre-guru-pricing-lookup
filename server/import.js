@@ -1,8 +1,6 @@
 // Batch import: file bytes -> rows -> validated records -> diff against the current inventory.
 // Works for any catalogue kind (tyres by default); see kinds.js.
 
-import { parse as parseCsv } from 'csv-parse/sync';
-import { readSheet } from 'read-excel-file/node';
 import { harmonise, sameData } from './inventory.js';
 import { KINDS } from './kinds.js';
 
@@ -19,6 +17,8 @@ export async function readRows(buffer) {
   if (!buffer?.length) throw new ImportError('The file is empty');
   if (buffer.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) {
     try {
+      // Loaded on first use: only uploads need it, and it adds noticeably to start-up time.
+      const { readSheet } = await import('read-excel-file/node');
       return await readSheet(buffer);
     } catch {
       throw new ImportError('The file could not be read as an Excel (.xlsx) workbook');
@@ -29,6 +29,7 @@ export async function readRows(buffer) {
   }
   if (buffer.includes(0)) throw new ImportError('The file is not a CSV or Excel (.xlsx) file');
   try {
+    const { parse: parseCsv } = await import('csv-parse/sync');
     return parseCsv(buffer.toString('utf8'), { bom: true, relax_column_count: true, trim: true });
   } catch (err) {
     throw new ImportError(`The CSV file could not be read: ${err.message}`);

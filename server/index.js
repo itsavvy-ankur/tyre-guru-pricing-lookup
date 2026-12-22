@@ -21,6 +21,12 @@ const server = app.listen(config.port, () => {
   console.log(`Tyre pricing lookup listening on http://localhost:${config.port} (storage: ${where})`);
   if (config.authMode === 'iap') console.log(`Identity-Aware Proxy mode: ${config.adminEmails.size} inventory admin(s), audience ${config.iapAudience}`);
   if (config.usingDevCredentials) console.warn('WARNING: using the built-in development admin account (admin / tyrex-admin). Set ADMIN_USERS before deploying.');
+  // In the background: the instance is already accepting requests.
+  const started = Date.now();
+  app.locals.warmUp().then((results) => {
+    const failed = results.filter((r) => r.status === 'rejected').map((r) => r.reason?.message ?? r.reason);
+    console.log(failed.length ? `Warm-up incomplete after ${Date.now() - started} ms: ${failed.join('; ')}` : `Warm-up done in ${Date.now() - started} ms`);
+  });
 });
 
 // Cloud Run sends SIGTERM before stopping an instance.

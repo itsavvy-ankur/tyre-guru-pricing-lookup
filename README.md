@@ -48,7 +48,7 @@ Google account. The deployed service works differently: see [Sign-in](#sign-in).
 npm test
 ```
 
-72 tests covering search, validation, import, storage, authentication and the HTTP API for all three
+75 tests covering search, validation, import, storage, authentication and the HTTP API for all three
 catalogues. They need no
 network. One of them exercises the Cloud Storage backend and is skipped unless an emulator is running:
 
@@ -58,7 +58,7 @@ STORAGE_EMULATOR_HOST=http://localhost:4443 npm test
 docker rm -f fake-gcs
 ```
 
-Browser checks (90 assertions across desktop, phone, portrait kiosk, offline and admin) are separate
+Browser checks (95 assertions across desktop, phone, portrait kiosk, offline and admin) are separate
 because they download a browser. See the header of [`e2e/browser.mjs`](e2e/browser.mjs).
 
 ### Run the production container locally
@@ -160,6 +160,9 @@ Locking the device to the page is the browser's job. With Chrome or Chromium:
 chromium --kiosk --noerrdialogs --disable-pinch --overscroll-history-navigation=0 \
   "https://YOUR-SERVICE-URL/?kiosk=1"
 ```
+
+After the first visit the page opens straight from the device's own copy, even while the server is
+waking up, and fetches newer prices and any new version in the background.
 
 Do not use incognito or guest mode: the kiosk needs to stay signed in to its Google account, and it
 keeps the last price list in browser storage so it can start and keep working when the network is down.

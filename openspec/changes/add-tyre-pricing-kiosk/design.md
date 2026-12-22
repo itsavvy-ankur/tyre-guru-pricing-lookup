@@ -68,7 +68,7 @@ Facet semantics: values within a facet are OR-ed, facets are AND-ed, and each fa
 
 ### 4. Zero-build front end, installable as a PWA
 
-Plain HTML, CSS and ES modules, no bundler or framework. The UI is two screens; a build step would add a toolchain to maintain with no benefit for the user. A service worker caches the application shell and the last catalogue, which delivers the offline requirement and makes kiosk start-up independent of a cold backend. A web manifest makes it installable on phones. All fonts and assets are local, so a strict `default-src 'self'` content security policy holds.
+Plain HTML, CSS and ES modules, no bundler or framework. The UI is two screens; a build step would add a toolchain to maintain with no benefit for the user. A service worker caches the application shell and the page keeps the last catalogue, which delivers the offline requirement and makes start-up independent of a cold backend. The shell is served stale-while-revalidate: from the cache at once, refreshed in the background. Two reloads must bypass it, and the page deletes the cached shell before them: an idle kiosk picking up a new version, and an expired IAP session (the reload has to reach IAP to renew the session). A `modulepreload` hint removes the request waterfall for the shared search module. A web manifest makes it installable on phones. All fonts and assets are local, so a strict `default-src 'self'` content security policy holds.
 
 Kiosk mode is the same page with `?kiosk=1` (optionally `&idle=<seconds>`), which enables idle reset and suppresses selection and context menus. Locking the device to the page is the job of the browser's own kiosk flag (`chromium --kiosk <url>`), documented in the README.
 
@@ -132,6 +132,15 @@ Tyres and alloy wheels open as a grid: sizes down the side, brands across the to
 - Currency and locale default to INR and `en-IN`; both are environment settings.
 - Default region is `asia-south1` (Mumbai) for latency. Cloud Storage's always-free 5 GB applies only to `us-east1`, `us-west1` and `us-central1`; in Mumbai the bucket is billed, at well under one cent a month for this data. Deploying with `REGION=us-central1` makes storage strictly free at the cost of roughly 250 ms extra latency on the catalogue refresh, which the customer never waits on.
 - Visual identity (dark charcoal with an amber accent) is a placeholder until brand assets are supplied.
+
+### 10. Cold-start trimming
+
+Measured on Cloud Run, a cold start (instance start to listening) takes 1.2 to 1.9 s, and the first catalogue call on a new instance a further 250 to 350 ms. The server therefore:
+
+- loads `read-excel-file` and `csv-parse` only when a file is uploaded, and computes the dummy password hash only on first password sign-in (never behind IAP); locally this halves time-to-listening (median 550 ms to 237 ms);
+- after listening, loads the inventory and fetches Google's IAP signing keys in the background, so the first requests are answered from memory. On a cold start the triggering request keeps the instance's CPU allocated while this runs.
+
+Not done, by choice: a minimum instance (removes cold starts but has a running cost), replacing Express, and Node's compile cache (both need measurement against the effort).
 
 ## Risks / Trade-offs
 

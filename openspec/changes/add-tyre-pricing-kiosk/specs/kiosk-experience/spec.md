@@ -58,6 +58,21 @@ The customer interface SHALL pick up inventory changes made by administrators wi
 - **WHEN** an administrator changes a tyre's price while the kiosk is running
 - **THEN** the kiosk shows the new price within five minutes with no manual action
 
+### Requirement: Fast start for returning visitors
+On a device that has opened it before, the customer interface SHALL appear and be searchable without waiting for the server, using the copy and catalogue it already has, and SHALL fetch any newer version and prices in the background.
+
+#### Scenario: Server asleep
+- **WHEN** a returning visitor opens the interface while the server is still starting
+- **THEN** the interface appears within about a second from the device's copy and prices refresh once the server responds
+
+#### Scenario: New version deployed
+- **WHEN** a new version is deployed and an idle kiosk notices it
+- **THEN** the kiosk reloads from the server, not from its stored copy, and runs the new version
+
+#### Scenario: Sign-in expired
+- **WHEN** the visitor's sign-in has expired
+- **THEN** the next page load, automatic or by hand, goes to the server so that the visitor passes through sign-in again
+
 ### Requirement: Offline tolerance
 After it has loaded once, the customer interface SHALL keep working from the most recently received catalogue when the network or the service is unavailable, and SHALL indicate that prices may be out of date.
 
