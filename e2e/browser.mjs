@@ -264,7 +264,8 @@ await p.waitForFunction(() => /sign-in has expired/.test(document.querySelector(
 await p.waitForFunction(async () => !(await caches.keys()).some((k) => k.startsWith('tyreguru-shell')));
 ok(true, 'expired sign-in clears the cached page');
 await ctx.route((url) => url.pathname === '/', (route) => (pageLoads.push(Date.now()), route.continue()));
-await p.reload();
+// The idle page may already be reloading itself to renew the sign-in; either reload will do.
+await p.reload().catch(() => {});
 await p.waitForSelector('.pg-cell');
 ok(pageLoads.length >= 1, 'after sign-in expires, the next page load goes to the server (and so through Google sign-in)');
 await ctx.unroute('**/api/catalogue');
@@ -290,8 +291,12 @@ await p.waitForSelector('.pg-cell');
 ok(newVersionLoads >= 1, `an idle kiosk reloads from the server when a new version is deployed (${newVersionLoads} page load)`);
 await ctx.unroute('**/api/catalogue');
 await ctx.unroute((url) => url.pathname === '/');
+// Forget the fake version, or the kiosk would rightly reload again once it sees the real one.
+await p.evaluate(() => localStorage.clear());
 await p.reload();
-await p.waitForFunction(async () => (await caches.keys()).some((k) => k.startsWith('tyreguru-shell')));
+await p.waitForSelector('.pg-cell');
+await p.waitForFunction(async () => (await caches.keys()).some((k) => k.startsWith('tyreguru-shell')) && localStorage.length > 0);
+await p.waitForTimeout(500);
 
 await ctx.setOffline(true);
 await p.reload(); 
